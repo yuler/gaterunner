@@ -1,0 +1,94 @@
+[tools]
+bun = "1.4.5"
+go = "1.27.4"
+air = "1.61.7"
+
+[env]
+# 仅用于本地开发。生产环境必须显式设置 BOARD_SECRET。
+BOARD_SECRET = "dev-only-board-secret-not-for-prod"
+API_ADDR = "127.0.0.1:8080"
+API_ORIGIN = "http://127.0.0.1:8080"
+WEB_PORT = "5173"
+DB_PATH = "{{config_root}}/api/data/gaterunner.db"
+
+# ---------- website ----------
+
+[tasks."website:install"]
+description = "安装前端依赖"
+dir = "website"
+run = "bun install && touch node_modules/.mise-installed"
+sources = ["package.json", "bun.lock"]
+outputs = ["node_modules/.mise-installed"]
+
+[tasks."website:dev"]
+description = "启动 Bun dev server（HMR，/api 转发到 Go）"
+depends = ["website:install"]
+dir = "website"
+run = "bun run dev.ts"
+
+[tasks."website:build"]
+description = "生产构建到 website/dist（拆包、压缩、modulepreload、体积检查）"
+depends = ["website:install"]
+dir = "website"
+run = "bun run build.ts"
+
+[tasks."website:test"]
+description = "前端单元测试"
+depends = ["website:install"]
+dir = "website"
+run = "bun test"
+
+# ---------- api ----------
+
+[tasks."api:dev"]
+description = "用 air 热重载启动 Go API"
+dir = "api"
+run = "mkdir -p data && air"
+
+[tasks."api:build"]
+description = "嵌入 website/dist，构建本机与 linux/amd64 二进制"
+depends = ["website:build"]
+dir = "api"
+run = [
+  "rm -rf internal/web/dist && cp -r ../website/dist internal/web/dist",
+  "CGO_ENABLED=0 go build -tags prod -trimpath -ldflags='-s -w' -o bin/gaterunner .",
+  "CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags prod -trimpath -ldflags='-s -w' -o bin/gaterunner-linux-amd64 .",
+]
+
+[tasks."api:test"]
+description = "后端测试"
+dir = "api"
+run = "go test ./..."
+
+# ---------- 组合任务 ----------
+
+[tasks.dev]
+description = "并行启动前端和后端"
+depends = ["website:dev", "api:dev"]
+
+[tasks.build]
+description = "全部构建（前端 → 后端）"
+depends = ["api:build"]
+
+[tasks.test]
+description = "全部测试"
+depends = ["website:test", "api:test"]
+
+[tasks.lint]
+description = "Biome + tsc --noEmit + go vet"
+depends = ["website:install"]
+run = [
+  "cd website && bunx biome check .",
+  "cd website && bunx tsc --noEmit",
+  "cd api && go vet ./...",
+]
+
+[tasks.preview]
+description = "用生产构建跑 Go 单二进制"
+depends = ["api:build"]
+dir = "api"
+run = "mkdir -p data && echo \"preview: http://$API_ADDR\" && ./bin/gaterunner"
+
+[tasks.clean]
+description = "删除构建产物和本地数据库"
+run = "rm -rf website/dist api/bin api/tmp api/data api/internal/web/dist && find . -name '*.db' -not -path './website/node_modules/*' -delete"

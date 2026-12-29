@@ -1,0 +1,10 @@
+node_modules/
+dist/
+api/bin/
+api/tmp/
+api/data/
+api/internal/web/dist/
+*.db
+*.db-*
+.env*
+.DS_Store

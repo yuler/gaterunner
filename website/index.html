@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"
+    />
+    <title>云门冲刺</title>
+    <meta name="description" content="面向小学生与幼儿园小朋友的 3D 选门跑酷学习游戏。" />
+    <meta name="theme-color" content="#1a1840" />
+    <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #1a1840;
+        overflow: hidden;
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+        font-family: "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+        color: #fff;
+      }
+      canvas {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      #question {
+        position: fixed;
+        top: max(16px, env(safe-area-inset-top));
+        left: 12px;
+        right: 12px;
+        text-align: center;
+        font-size: min(44px, 8vw);
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-shadow: 0 2px 0 #2a1d5c, 0 0 18px rgba(120, 140, 255, 0.6);
+        pointer-events: none;
+      }
+      #question.pop {
+        animation: pop 0.28s ease-out;
+      }
+      @keyframes pop {
+        from {
+          transform: scale(1.25);
+          opacity: 0.2;
+        }
+      }
+      #score {
+        position: fixed;
+        top: calc(max(16px, env(safe-area-inset-top)) + min(56px, 11vw));
+        left: 0;
+        right: 0;
+        text-align: center;
+        font-size: 22px;
+        opacity: 0.85;
+        pointer-events: none;
+      }
+      #view {
+        position: fixed;
+        right: max(14px, env(safe-area-inset-right));
+        bottom: max(14px, env(safe-area-inset-bottom));
+        padding: 10px 14px;
+        border: 2px solid rgba(255, 255, 255, 0.6);
+        border-radius: 14px;
+        background: rgba(30, 24, 80, 0.45);
+        color: #fff;
+        font: inherit;
+        font-size: 16px;
+      }
+      #debug {
+        position: fixed;
+        left: 8px;
+        bottom: 8px;
+        margin: 0;
+        padding: 6px 8px;
+        font: 11px/1.4 ui-monospace, monospace;
+        background: rgba(0, 0, 0, 0.45);
+        border-radius: 6px;
+        white-space: pre;
+        pointer-events: none;
+      }
+      .screen {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        text-align: center;
+        padding: 24px;
+        font-size: 20px;
+        background: #1a1840;
+      }
+      .screen[hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="question"></div>
+    <div id="score">0</div>
+    <button id="view" type="button">切换视角 C</button>
+    <pre id="debug"></pre>
+    <div id="loader" class="screen">云门冲刺 · 加载中…</div>
+    <div id="nogl" class="screen" hidden>
+      这个浏览器不支持 WebGL 2，暂时玩不了。<br />请用最新版的 Chrome、Edge、Safari 或 Firefox 打开。
+    </div>
+    <div id="fatal" class="screen" hidden>出了点问题，请刷新页面再试一次。</div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

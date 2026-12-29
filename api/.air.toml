@@ -1,0 +1,18 @@
+root = "."
+tmp_dir = "tmp"
+
+[build]
+cmd = "go build -o ./tmp/gaterunner ."
+bin = "./tmp/gaterunner"
+include_ext = ["go", "sql"]
+exclude_dir = ["tmp", "bin", "data", "internal/web/dist"]
+delay = 200
+kill_delay = "1s"
+send_interrupt = true
+stop_on_error = true
+
+[log]
+time = false
+
+[misc]
+clean_on_exit = true

@@ -1,0 +1,12 @@
+{
+  "name": "云门冲刺",
+  "short_name": "云门冲刺",
+  "description": "面向小学生与幼儿园小朋友的 3D 选门跑酷学习游戏",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#1a1840",
+  "theme_color": "#1a1840",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
