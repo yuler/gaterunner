@@ -34,7 +34,11 @@ export class Track {
   readonly uniforms;
   private readonly halfW: number;
 
-  constructor(parent: Group, lanes: number, laneW: number) {
+  constructor(
+    private readonly parent: Group,
+    lanes: number,
+    laneW: number,
+  ) {
     this.halfW = (lanes * laneW) / 2 + 0.3;
     const { mat, uniforms } = createTrackMaterial(lanes, laneW);
     this.uniforms = uniforms;
@@ -60,6 +64,15 @@ export class Track {
       parent.add(mesh);
     }
     this.update(0);
+  }
+
+  dispose(): void {
+    for (const mesh of [this.road, this.rails, this.puffs]) {
+      this.parent.remove(mesh);
+      mesh.geometry.dispose();
+      (mesh.material as MeshStandardMaterial | MeshBasicMaterial).dispose();
+      mesh.dispose();
+    }
   }
 
   /** distance：插值后的里程。 */

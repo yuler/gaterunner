@@ -107,7 +107,7 @@ export class Gates {
   private readonly panelW: number;
 
   constructor(
-    parent: Group,
+    private readonly parent: Group,
     private readonly lanes: number,
     laneW: number,
   ) {
@@ -186,11 +186,29 @@ export class Gates {
     if (slot) slot.row = null;
   }
 
-  /** 穿门结果的高光：对的门闪白；错时选中的闪红，正确的那扇保持绿色提示。 */
+  /**
+   * 穿门结果：选中的门闪光；正确的门画 ✓，选错的门画 ✗。
+   * 对错不只靠红绿区分，照顾色弱的孩子。
+   */
   mark(row: GateRow, lane: number): void {
-    const slot = this.slots.find((s) => s.row?.id === row.id);
+    const idx = this.slots.findIndex((s) => s.row?.id === row.id);
+    const slot = this.slots[idx];
     if (!slot) return;
     slot.flash[lane] = 1;
+    const correct = row.q.correct;
+    this.drawCell(idx * this.lanes + correct, row.q.options[correct] ?? "", "ok");
+    if (lane !== correct) this.drawCell(idx * this.lanes + lane, row.q.options[lane] ?? "", "bad");
+    this.atlas.needsUpdate = true;
+  }
+
+  dispose(): void {
+    for (const mesh of [this.frames, this.panels]) {
+      this.parent.remove(mesh);
+      mesh.geometry.dispose();
+      (mesh.material as ShaderMaterial | MeshBasicMaterial).dispose();
+      mesh.dispose();
+    }
+    this.atlas.dispose();
   }
 
   /** 门排在世界中的 z 坐标。 */
@@ -210,7 +228,7 @@ export class Gates {
           continue;
         }
         const resolved = row.hit >= 0;
-        if (resolved) slot.vanish = Math.min(1, slot.vanish + dt * 2.5);
+        if (resolved) slot.vanish = Math.min(1, slot.vanish + dt * 1.6);
         const f = (slot.flash[lane] ?? 0) * Math.exp(-dt * 5);
         slot.flash[lane] = f;
 
@@ -257,7 +275,7 @@ export class Gates {
     for (let i = 0; i < ROW_SLOTS * this.lanes; i++) this.hide(i);
   }
 
-  private drawCell(cell: number, text: string): void {
+  private drawCell(cell: number, text: string, mark?: "ok" | "bad"): void {
     const ctx = this.ctx;
     const x = (cell % COLS) * CELL;
     const y = Math.floor(cell / COLS) * CELL;
@@ -276,5 +294,32 @@ export class Gates {
     ctx.strokeText(text, x + CELL / 2, y + CELL / 2);
     ctx.fillStyle = "#ffffff";
     ctx.fillText(text, x + CELL / 2, y + CELL / 2);
+    if (mark) drawMark(ctx, x + CELL - 46, y + 46, mark);
   }
+}
+
+/** 右上角的 ✓ / ✗ 标记，用路径绘制，不依赖字体里有没有这两个字符。 */
+function drawMark(ctx: CanvasRenderingContext2D, cx: number, cy: number, mark: "ok" | "bad"): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 34, 0, Math.PI * 2);
+  ctx.fillStyle = mark === "ok" ? "#1f9d55" : "#c0392b";
+  ctx.fill();
+  ctx.lineWidth = 9;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "#ffffff";
+  ctx.beginPath();
+  if (mark === "ok") {
+    ctx.moveTo(cx - 16, cy + 1);
+    ctx.lineTo(cx - 4, cy + 13);
+    ctx.lineTo(cx + 17, cy - 12);
+  } else {
+    ctx.moveTo(cx - 13, cy - 13);
+    ctx.lineTo(cx + 13, cy + 13);
+    ctx.moveTo(cx + 13, cy - 13);
+    ctx.lineTo(cx - 13, cy + 13);
+  }
+  ctx.stroke();
+  ctx.restore();
 }

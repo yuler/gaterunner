@@ -62,29 +62,17 @@
         opacity: 0.85;
         pointer-events: none;
       }
-      #view {
-        position: fixed;
-        right: max(14px, env(safe-area-inset-right));
-        bottom: max(14px, env(safe-area-inset-bottom));
-        padding: 10px 14px;
-        border: 2px solid rgba(255, 255, 255, 0.6);
-        border-radius: 14px;
-        background: rgba(30, 24, 80, 0.45);
-        color: #fff;
-        font: inherit;
-        font-size: 16px;
-      }
       #debug {
         position: fixed;
-        left: 8px;
-        bottom: 8px;
+        left: max(8px, env(safe-area-inset-left));
+        top: calc(max(12px, env(safe-area-inset-top)) + 56px);
         margin: 0;
         padding: 6px 8px;
         font: 11px/1.4 ui-monospace, monospace;
         background: rgba(0, 0, 0, 0.45);
         border-radius: 6px;
         white-space: pre-wrap;
-        max-width: calc(100vw - 32px);
+        max-width: min(320px, calc(100vw - 32px));
         pointer-events: none;
       }
       .screen {
@@ -100,14 +88,243 @@
       .screen[hidden] {
         display: none;
       }
+      button {
+        font: inherit;
+        color: #fff;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .chip {
+        position: fixed;
+        top: max(12px, env(safe-area-inset-top));
+        padding: 8px 12px;
+        border: 2px solid rgba(255, 255, 255, 0.55);
+        border-radius: 14px;
+        background: rgba(30, 24, 80, 0.45);
+        font-size: 15px;
+      }
+      #pauseBtn {
+        left: max(12px, env(safe-area-inset-left));
+      }
+      #view {
+        right: max(12px, env(safe-area-inset-right));
+      }
+      #hint {
+        position: fixed;
+        top: calc(max(16px, env(safe-area-inset-top)) + min(90px, 18vw));
+        left: 0;
+        right: 0;
+        text-align: center;
+        font-size: min(28px, 6vw);
+        font-weight: 700;
+        color: #b8ffd0;
+        text-shadow: 0 2px 0 #1b4d2e;
+        pointer-events: none;
+        transition: opacity 0.2s;
+      }
+      #countdown {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        font-size: min(160px, 36vw);
+        font-weight: 800;
+        text-shadow: 0 6px 0 #2a1d5c, 0 0 40px rgba(140, 160, 255, 0.8);
+        pointer-events: none;
+      }
+      #countdown.pop {
+        animation: pop 0.5s ease-out;
+      }
+      #arrows {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: max(16px, env(safe-area-inset-bottom));
+        display: flex;
+        justify-content: space-between;
+        padding: 0 max(16px, env(safe-area-inset-left));
+        pointer-events: none;
+      }
+      #arrows button {
+        pointer-events: auto;
+        width: min(30vw, 130px);
+        height: min(30vw, 130px);
+        border-radius: 50%;
+        border: 4px solid rgba(255, 255, 255, 0.8);
+        background: rgba(60, 50, 140, 0.45);
+        font-size: min(16vw, 64px);
+        line-height: 1;
+      }
+      .overlay {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+        background: rgba(20, 16, 56, 0.55);
+        overflow-y: auto;
+      }
+      .overlay[hidden],
+      #arrows[hidden],
+      #countdown[hidden] {
+        display: none;
+      }
+      .card {
+        width: min(440px, 100%);
+        padding: 24px 20px;
+        border-radius: 24px;
+        background: rgba(34, 28, 90, 0.82);
+        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+        text-align: center;
+      }
+      .card h1 {
+        margin: 0 0 4px;
+        font-size: 40px;
+        letter-spacing: 0.08em;
+      }
+      .card h2 {
+        margin: 0 0 16px;
+        font-size: 26px;
+      }
+      .card p {
+        margin: 6px 0;
+      }
+      .sub {
+        opacity: 0.75;
+        font-size: 15px;
+      }
+      .big {
+        display: block;
+        width: 100%;
+        margin: 12px 0 0;
+        padding: 16px;
+        border: 0;
+        border-radius: 18px;
+        background: linear-gradient(180deg, #7c8cff, #5a4fd6);
+        font-size: 22px;
+        font-weight: 700;
+        box-shadow: 0 4px 0 #3a2f9a;
+      }
+      .big.kid {
+        background: linear-gradient(180deg, #ff9ec7, #e0609a);
+        box-shadow: 0 4px 0 #a33a6a;
+      }
+      .big small {
+        display: block;
+        font-size: 14px;
+        font-weight: 400;
+        opacity: 0.85;
+      }
+      .big:disabled {
+        opacity: 0.45;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+      }
+      .row .big {
+        flex: 1;
+      }
+      .ghost {
+        margin-top: 14px;
+        padding: 8px 14px;
+        border: 2px solid rgba(255, 255, 255, 0.5);
+        border-radius: 12px;
+        background: transparent;
+        font-size: 16px;
+      }
+      #stars {
+        font-size: 48px;
+        letter-spacing: 0.1em;
+        color: #ffd84d;
+        text-shadow: 0 3px 0 #9a6a00;
+      }
+      #record {
+        color: #ffd84d;
+        font-weight: 700;
+      }
+      #review {
+        margin: 12px 0 0;
+        padding: 0;
+        list-style: none;
+        text-align: left;
+        max-height: 34vh;
+        overflow-y: auto;
+      }
+      #review li {
+        margin: 6px 0;
+        padding: 8px 12px;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.08);
+        font-size: 16px;
+      }
+      #review b {
+        color: #b8ffd0;
+      }
+      #review s {
+        color: #ffb0a8;
+      }
     </style>
   </head>
   <body>
     <canvas id="game"></canvas>
-    <div id="question"></div>
-    <div id="score">0</div>
-    <button id="view" type="button">切换视角 C</button>
+    <div id="hud" hidden>
+      <div id="question"></div>
+      <div id="score"></div>
+      <div id="hint"></div>
+      <button id="pauseBtn" class="chip" type="button" aria-label="暂停">❚❚ 暂停</button>
+    </div>
+    <button id="view" class="chip" type="button">切换视角 C</button>
+    <div id="countdown" hidden></div>
+    <div id="arrows" hidden>
+      <button id="leftBtn" type="button" aria-label="向左">◀</button>
+      <button id="rightBtn" type="button" aria-label="向右">▶</button>
+    </div>
     <pre id="debug"></pre>
+
+    <div id="menu" class="overlay" hidden>
+      <div class="card">
+        <h1>云门冲刺</h1>
+        <p class="sub">冲过写着正确答案的门！</p>
+        <button class="big kid" type="button" data-mode="kid">幼儿启蒙<small>2 条跑道 · 慢慢跑 · 认东西和字</small></button>
+        <button class="big" type="button" data-mode="g4">四年级闯关<small>3 条跑道 · 越跑越快 · 口算 / 语文 / 英语</small></button>
+        <button id="voiceBtn" class="ghost" type="button"></button>
+        <p class="sub">电脑：A / D 或 ← → 换道，C 换视角，Esc 暂停<br />手机：左右滑动或点屏幕左右两边</p>
+      </div>
+    </div>
+
+    <div id="subjects" class="overlay" hidden>
+      <div class="card">
+        <h2>选一个科目</h2>
+        <div id="subjectList"></div>
+        <button class="ghost" type="button" data-action="back">返回</button>
+      </div>
+    </div>
+
+    <div id="pause" class="overlay" hidden>
+      <div class="card">
+        <h2>暂停中</h2>
+        <button class="big" type="button" data-action="resume">继续</button>
+        <button class="big" type="button" data-action="restart">重新开始</button>
+        <button class="ghost" type="button" data-action="menu">回主菜单</button>
+      </div>
+    </div>
+
+    <div id="results" class="overlay" hidden>
+      <div class="card">
+        <h2 id="resultTitle">结算</h2>
+        <div id="stars" hidden></div>
+        <p id="resultScore"></p>
+        <p id="resultStats" class="sub"></p>
+        <p id="record" hidden>🎉 新纪录！</p>
+        <ul id="review"></ul>
+        <div class="row">
+          <button class="big" type="button" data-action="again">再来一局</button>
+          <button class="big" type="button" data-action="modes">换模式</button>
+        </div>
+        <button id="boardBtn" class="ghost" type="button" disabled>排行榜（即将上线）</button>
+      </div>
+    </div>
     <div id="loader" class="screen">云门冲刺 · 加载中…</div>
     <div id="nogl" class="screen" hidden>
       这个浏览器不支持 WebGL 2，暂时玩不了。<br />请用最新版的 Chrome、Edge、Safari 或 Firefox 打开。

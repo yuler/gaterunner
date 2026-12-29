@@ -1,19 +1,19 @@
 import { box, overlaps, overlapX, swept } from "./aabb.ts";
 import {
-  BASE_SPEED,
-  BOOST_MULT,
+  BASE_POINTS,
+  BOOST_POINTS,
+  BOOST_SPEED,
   DESPAWN_BEHIND,
-  FIRST_ROW_AT,
   GATE_HALF_DEPTH,
   LANE_SWITCH_SPEED,
   LANE_WIDTH,
   laneX,
   PLAYER_HALF_X,
   PLAYER_HALF_Z,
-  ROW_SPACING,
   SPAWN_AHEAD,
   SPEED_RESPONSE,
   STEP,
+  streakMult,
   WRONG_SLOW_FACTOR,
   WRONG_SLOW_TIME,
 } from "./config.ts";
@@ -33,8 +33,26 @@ export interface QuestionSource {
   next(rand: Rand, lanes: number): Question;
 }
 
+/** 一局的参数，由模式配置给出。 */
+export interface RunConfig {
+  lanes: number;
+  /** 这一局的题数（门的排数）。 */
+  rows: number;
+  baseSpeed: number;
+  /** 每答对一题提速多少（米/秒）。 */
+  speedPerCorrect: number;
+  maxSpeed: number;
+  rowSpacing: number;
+  /** 第一排门的里程。 */
+  firstRowAt: number;
+  /** 是否允许按住加速。 */
+  boost: boolean;
+}
+
 export interface GateRow {
   id: number;
+  /** 第几题，从 0 开始。 */
+  index: number;
   /** 门所在的里程（米）。 */
   at: number;
   q: Question;
@@ -42,13 +60,20 @@ export interface GateRow {
   hit: number;
 }
 
+export interface Answer {
+  q: Question;
+  chosen: number;
+  ok: boolean;
+}
+
 export type SimEvent =
   | { type: "laneChange"; lane: number; dir: -1 | 1 }
   | { type: "rowSpawn"; row: GateRow }
   | { type: "rowActive"; row: GateRow }
-  | { type: "gatePass"; row: GateRow; lane: number; streak: number }
+  | { type: "gatePass"; row: GateRow; lane: number; streak: number; points: number }
   | { type: "gateWrong"; row: GateRow; lane: number }
-  | { type: "rowDespawn"; id: number };
+  | { type: "rowDespawn"; id: number }
+  | { type: "runEnd" };
 
 export interface StepInput {
   /** 本步的切道指令：-1 左，1 右，0 不动。 */
@@ -60,7 +85,7 @@ export const IDLE: StepInput = { move: 0, boost: false };
 
 export interface SimOptions {
   seed: number;
-  lanes: number;
+  run: RunConfig;
   questions: QuestionSource;
 }
 
@@ -70,11 +95,15 @@ export interface Player {
   prevX: number;
 }
 
+/** 同一局内取题时，遇到重复题最多重试几次。 */
+const DEDUPE_TRIES = 12;
+
 /**
  * 纯逻辑模拟：不依赖 three、DOM 或真实时间。
  * 主角在里程 distance 处，画面层负责把里程换算成世界坐标。
  */
 export class Sim {
+  readonly run: RunConfig;
   readonly lanes: number;
   readonly rand: Rand;
   private readonly questions: QuestionSource;
@@ -82,26 +111,36 @@ export class Sim {
   tick = 0;
   distance = 0;
   prevDistance = 0;
-  speed = BASE_SPEED;
+  speed: number;
   score = 0;
   streak = 0;
+  maxStreak = 0;
+  correct = 0;
   boosting = false;
   /** 穿错门后剩余的减速时间。 */
   slowT = 0;
+  /** 所有题都已作答。 */
+  ended = false;
 
   readonly player: Player;
   readonly rows: GateRow[] = [];
+  readonly answers: Answer[] = [];
   /** 本步及之前未被消费的事件；画面层每帧读取后清空。 */
   readonly events: SimEvent[] = [];
 
+  private spawned = 0;
   private nextRowId = 1;
-  private nextRowAt = FIRST_ROW_AT;
+  private nextRowAt: number;
   private activeRowId = 0;
+  private readonly seen = new Set<string>();
 
   constructor(opts: SimOptions) {
-    this.lanes = opts.lanes;
+    this.run = opts.run;
+    this.lanes = opts.run.lanes;
     this.rand = mulberry32(opts.seed);
     this.questions = opts.questions;
+    this.speed = opts.run.baseSpeed;
+    this.nextRowAt = opts.run.firstRowAt;
     const lane = Math.floor((this.lanes - 1) / 2);
     const x = laneX(lane, this.lanes);
     this.player = { lane, x, prevX: x };
@@ -111,6 +150,12 @@ export class Sim {
 
   get time(): number {
     return this.tick * STEP;
+  }
+
+  /** 当前目标速度（不含减速和平滑）。 */
+  get cruiseSpeed(): number {
+    const r = this.run;
+    return Math.min(r.maxSpeed, r.baseSpeed + this.correct * r.speedPerCorrect);
   }
 
   step(input: StepInput): void {
@@ -131,8 +176,8 @@ export class Sim {
     const maxMove = LANE_SWITCH_SPEED * STEP;
     p.x = Math.abs(dx) <= maxMove ? tx : p.x + Math.sign(dx) * maxMove;
 
-    this.boosting = input.boost;
-    let target = BASE_SPEED * (input.boost ? BOOST_MULT : 1);
+    this.boosting = this.run.boost && input.boost;
+    let target = this.cruiseSpeed * (this.boosting ? BOOST_SPEED : 1);
     if (this.slowT > 0) {
       target *= WRONG_SLOW_FACTOR;
       this.slowT = Math.max(0, this.slowT - STEP);
@@ -165,30 +210,50 @@ export class Sim {
       }
       if (best < 0) continue;
       row.hit = best;
-      if (best === row.q.correct) {
+      const ok = best === row.q.correct;
+      this.answers.push({ q: row.q, chosen: best, ok });
+      if (ok) {
         this.streak++;
-        const mult = 1 + Math.floor(this.streak / 3) * 0.5;
-        this.score += Math.round(10 * mult * (this.boosting ? 2 : 1));
-        this.events.push({ type: "gatePass", row, lane: best, streak: this.streak });
+        this.correct++;
+        this.maxStreak = Math.max(this.maxStreak, this.streak);
+        const points = Math.round(
+          BASE_POINTS * streakMult(this.streak) * (this.boosting ? BOOST_POINTS : 1),
+        );
+        this.score += points;
+        this.events.push({ type: "gatePass", row, lane: best, streak: this.streak, points });
       } else {
         this.streak = 0;
         this.slowT = WRONG_SLOW_TIME;
         this.events.push({ type: "gateWrong", row, lane: best });
       }
+      if (!this.ended && this.answers.length >= this.run.rows) {
+        this.ended = true;
+        this.events.push({ type: "runEnd" });
+      }
     }
   }
 
+  private nextQuestion(): Question {
+    let q = this.questions.next(this.rand, this.lanes);
+    for (let i = 0; i < DEDUPE_TRIES && this.seen.has(key(q)); i++) {
+      q = this.questions.next(this.rand, this.lanes);
+    }
+    this.seen.add(key(q));
+    return q;
+  }
+
   private spawnRows(): void {
-    while (this.nextRowAt < this.distance + SPAWN_AHEAD) {
+    while (this.spawned < this.run.rows && this.nextRowAt < this.distance + SPAWN_AHEAD) {
       const row: GateRow = {
         id: this.nextRowId++,
+        index: this.spawned++,
         at: this.nextRowAt,
-        q: this.questions.next(this.rand, this.lanes),
+        q: this.nextQuestion(),
         hit: -1,
       };
       this.rows.push(row);
       this.events.push({ type: "rowSpawn", row });
-      this.nextRowAt += ROW_SPACING;
+      this.nextRowAt += this.run.rowSpacing;
     }
   }
 
@@ -219,7 +284,13 @@ export class Sim {
       x: this.player.x,
       score: this.score,
       streak: this.streak,
+      correct: this.correct,
+      ended: this.ended,
       rows: this.rows.map((r) => ({ id: r.id, at: r.at, hit: r.hit, q: r.q })),
     };
   }
+}
+
+function key(q: Question): string {
+  return `${q.prompt}|${q.options[q.correct]}`;
 }

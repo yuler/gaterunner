@@ -23,8 +23,10 @@ export interface DebugInfo {
 export class Hud {
   private readonly question = el("question");
   private readonly score = el("score");
+  private readonly hint = el("hint");
   private readonly debug = el("debug");
   private lastDebug = 0;
+  private hintT = 0;
 
   constructor() {
     window.addEventListener("keydown", (e) => {
@@ -40,8 +42,29 @@ export class Hud {
     this.question.classList.add("pop");
   }
 
-  setScore(score: number, streak: number): void {
-    this.score.textContent = streak >= 2 ? `${score}  ×${streak}` : String(score);
+  /** 进度 + 分数 + 连击，例如“3 / 20 · 120 分 · 连击 4”。 */
+  setScore(done: number, total: number, score: number, streak: number): void {
+    const parts = [`${done} / ${total}`, `${score} 分`];
+    if (streak >= 2) parts.push(`连击 ${streak}`);
+    this.score.textContent = parts.join(" · ");
+  }
+
+  /** 答错后在题目下方提示正确答案，持续 seconds 秒。 */
+  showHint(text: string, seconds = 1.5): void {
+    this.hint.textContent = text;
+    this.hint.style.opacity = "1";
+    this.hintT = seconds;
+  }
+
+  clearHint(): void {
+    this.hintT = 0;
+    this.hint.style.opacity = "0";
+  }
+
+  update(dt: number): void {
+    if (this.hintT <= 0) return;
+    this.hintT -= dt;
+    if (this.hintT <= 0) this.hint.style.opacity = "0";
   }
 
   /** 每秒刷新约 4 次，避免 DOM 写入本身影响帧率。 */
