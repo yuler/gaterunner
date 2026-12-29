@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { COUNTDOWN, ENDING, Flow, type FlowSignal } from "../src/game/flow.ts";
-import { MODES, stars } from "../src/game/modes.ts";
+import { stars } from "../src/game/modes.ts";
 import { FixedLoop } from "../src/sim/loop.ts";
-import { Sim } from "../src/sim/sim.ts";
-import { counting } from "./helpers.ts";
+import { NO_INPUT } from "../src/sim/runner.ts";
+import { runner } from "./helpers.ts";
 
 function tickFor(flow: Flow, seconds: number, dt = 1 / 60): FlowSignal[] {
   const out: FlowSignal[] = [];
@@ -53,13 +53,13 @@ describe("Flow", () => {
 
   test("暂停期间 sim 不推进（按 Game 的推进规则）", () => {
     const f = new Flow();
-    const sim = new Sim({ seed: 1, run: MODES.g4.run, questions: counting(1) });
+    const sim = runner([]);
     const loop = new FixedLoop();
     const frame = (dt: number) => {
       f.update(dt);
       if (!f.simulating) return;
       const n = loop.advance(dt);
-      for (let i = 0; i < n; i++) sim.step({ move: 0, boost: false });
+      for (let i = 0; i < n; i++) sim.step(NO_INPUT);
     };
     f.start();
     for (let i = 0; i < 60 * 4; i++) frame(1 / 60);
@@ -74,11 +74,11 @@ describe("Flow", () => {
 });
 
 describe("stars", () => {
-  test("≥90% 三颗，≥60% 两颗，其余一颗", () => {
+  test("≥80% 三颗，≥50% 两颗，其余一颗", () => {
     expect(stars(10, 10)).toBe(3);
-    expect(stars(9, 10)).toBe(3);
-    expect(stars(6, 10)).toBe(2);
-    expect(stars(5, 10)).toBe(1);
-    expect(stars(0, 0)).toBe(1);
+    expect(stars(8, 10)).toBe(3);
+    expect(stars(5, 10)).toBe(2);
+    expect(stars(4, 10)).toBe(1);
+    expect(stars(0, 0)).toBe(3);
   });
 });

@@ -25,8 +25,13 @@ export class Hud {
   private readonly score = el("score");
   private readonly hint = el("hint");
   private readonly debug = el("debug");
+  private readonly progress = el("progressFill");
+  private readonly powers = el("powers");
+  private readonly segBar = el("segFill");
   private lastDebug = 0;
   private hintT = 0;
+  private lastScore = "";
+  private lastPowers = "";
 
   constructor() {
     window.addEventListener("keydown", (e) => {
@@ -34,19 +39,46 @@ export class Hud {
     });
   }
 
-  setQuestion(text: string): void {
+  /** 顶部横幅：题目段的规则、关底大门的题目；空字符串时隐藏。 */
+  setQuestion(text: string, kind: "rule" | "gate" | "info" = "info"): void {
     this.question.textContent = text;
+    this.question.dataset.kind = kind;
     this.question.classList.remove("pop");
     // 重新触发入场动画。
     void this.question.offsetWidth;
-    this.question.classList.add("pop");
+    if (text) this.question.classList.add("pop");
   }
 
-  /** 进度 + 分数 + 连击，例如“3 / 20 · 120 分 · 连击 4”。 */
-  setScore(done: number, total: number, score: number, streak: number): void {
-    const parts = [`${done} / ${total}`, `${score} 分`];
-    if (streak >= 2) parts.push(`连击 ${streak}`);
-    this.score.textContent = parts.join(" · ");
+  /** 题目段剩余时间条（0..1），null 隐藏。 */
+  setSegment(left: number | null): void {
+    const bar = this.segBar.parentElement as HTMLElement;
+    bar.hidden = left === null;
+    if (left !== null) this.segBar.style.transform = `scaleX(${left.toFixed(3)})`;
+  }
+
+  /** ⭐ 星星数 · 分数 · 连击。只在变化时写 DOM。 */
+  setScore(stars: number, score: number, combo: number): void {
+    const parts = [`⭐ ${stars}`, `${score} 分`];
+    if (combo >= 5) parts.push(`连击 ${combo}`);
+    const text = parts.join(" · ");
+    if (text === this.lastScore) return;
+    this.lastScore = text;
+    this.score.textContent = text;
+  }
+
+  /** 到终点的进度（0..1）。 */
+  setProgress(k: number): void {
+    this.progress.style.transform = `scaleX(${Math.min(1, k).toFixed(3)})`;
+  }
+
+  setPowers(magnetLeft: number, shield: boolean): void {
+    const parts: string[] = [];
+    if (magnetLeft > 0) parts.push(`🧲 ${Math.ceil(magnetLeft)}`);
+    if (shield) parts.push("🛡️");
+    const text = parts.join("  ");
+    if (text === this.lastPowers) return;
+    this.lastPowers = text;
+    this.powers.textContent = text;
   }
 
   /** 答错后在题目下方提示正确答案，持续 seconds 秒。 */

@@ -1,0 +1,507 @@
+import { type Box, overlaps, swept } from "./aabb.ts";
+import type { Content, Question } from "./content.ts";
+import { buildCourse, type Course, type Segment } from "./course.ts";
+import { type Entity, endOf, type Power, startOf } from "./entities.ts";
+import { mulberry32, type Rand } from "./rng.ts";
+import {
+  AIR_CONTROL,
+  BOOST_MULT,
+  BOUNCE_V,
+  BUBBLE_POINTS,
+  COYOTE,
+  CUT_MULT,
+  comboMult,
+  FALL_MULT,
+  FOLLOW_GAIN,
+  FOLLOW_MAX,
+  GATE_BOOST_T,
+  GATE_POINTS,
+  GRAVITY,
+  JUMP_BUFFER,
+  JUMP_V,
+  LANES,
+  laneOf,
+  laneX,
+  MAGNET_R,
+  MAGNET_T,
+  PLAYER_H,
+  PLAYER_HS,
+  PLAYER_HX,
+  RAINBOW_LINGER,
+  SIDE_ACC,
+  SIDE_BRAKE,
+  SIDE_SPEED,
+  SPEED_DOWN,
+  SPEED_UP,
+  STAR_POINTS,
+  STEP,
+  STUMBLE_MULT,
+  STUMBLE_T,
+  TRACK_HALF,
+  WIND_PUSH,
+} from "./tuning.ts";
+
+/** 一局的参数，由模式给出。 */
+export interface RunTuning {
+  length: number;
+  kid: boolean;
+  speedStart: number;
+  speedEnd: number;
+}
+
+export interface RunInput {
+  /** 键盘方向：-1..1。 */
+  steer: number;
+  /** 触屏拖动给出的目标横坐标；没有拖动时为 null。 */
+  targetX: number | null;
+  /** 跳跃键是否按住（起跳看按下沿，小跳看松开）。 */
+  jump: boolean;
+  /** 幼儿模式的换道指令。 */
+  lane: -1 | 0 | 1;
+}
+
+export const NO_INPUT: RunInput = { steer: 0, targetX: null, jump: false, lane: 0 };
+
+export type HitKind = "block" | "storm";
+
+export type RunEvent =
+  | { type: "star"; e: Entity; combo: number }
+  | { type: "jump" }
+  | { type: "land"; impact: number }
+  | { type: "bounce"; e: Entity }
+  | { type: "hit"; e: Entity; kind: HitKind }
+  | { type: "shieldBreak"; e: Entity }
+  | { type: "rainbow" }
+  | { type: "power"; e: Entity; power: Power }
+  | { type: "bubbleGood"; e: Entity }
+  | { type: "bubbleBad"; e: Entity }
+  | { type: "segmentStart"; seg: Segment }
+  | { type: "segmentEnd"; seg: Segment }
+  | { type: "gateAhead"; e: Entity }
+  | { type: "gatePass"; e: Entity; lane: number }
+  | { type: "gateWrong"; e: Entity; lane: number }
+  | { type: "laneChange"; lane: number; dir: -1 | 1 }
+  | { type: "finish" };
+
+export interface GateAnswer {
+  q: Question;
+  chosen: number;
+  ok: boolean;
+}
+
+export interface BubbleMiss {
+  rule: string;
+  label: string;
+}
+
+/** 提前多远通知画面“前面有关底大门”，好让它准备门面文字。 */
+const GATE_NOTICE = 220;
+/** 碰撞检测只看主角前后这么远的物体。 */
+const NEAR_BEHIND = 3;
+
+/**
+ * 云上跑酷的纯逻辑模拟：120Hz 固定步长，不依赖 three、DOM 和真实时间。
+ * 同一种子 + 同一输入序列 → 完全相同的结果（局域网竞赛依赖这一点）。
+ */
+export class Runner {
+  readonly tuning: RunTuning;
+  readonly rand: Rand;
+  readonly course: Course;
+
+  tick = 0;
+  distance = 0;
+  prevDistance = 0;
+  speed: number;
+  x = 0;
+  prevX = 0;
+  vx = 0;
+  y = 0;
+  prevY = 0;
+  vy = 0;
+  grounded = true;
+  lane = 1;
+
+  score = 0;
+  stars = 0;
+  combo = 0;
+  maxCombo = 0;
+  bubblesOk = 0;
+  bubblesBad = 0;
+  hits = 0;
+  readonly gateAnswers: GateAnswer[] = [];
+  readonly misses: BubbleMiss[] = [];
+
+  stumbleT = 0;
+  boostT = 0;
+  magnetT = 0;
+  shield = false;
+  /** 当前所在的题目段，不在题目段时为 null。 */
+  segment: Segment | null = null;
+  ended = false;
+
+  readonly events: RunEvent[] = [];
+
+  private coyote = 0;
+  private jumpBuf = 0;
+  private jumpHeld = false;
+  /** 弹弹云弹起的上升段不受“松开跳跃键提前下落”影响。 */
+  private bouncing = false;
+  private wind = 0;
+  private onRainbow = false;
+  private cursor = 0;
+  private noticeCursor = 0;
+  private segCursor = 0;
+
+  /** course：测试时可以直接给一条手工赛道，否则按种子生成。 */
+  constructor(opts: { seed: number; tuning: RunTuning; content: Content; course?: Course }) {
+    this.tuning = opts.tuning;
+    this.rand = mulberry32(opts.seed);
+    this.speed = opts.tuning.speedStart;
+    const t = opts.tuning;
+    this.course =
+      opts.course ??
+      buildCourse(this.rand, {
+        length: t.length,
+        kid: t.kid,
+        speedAt: (s) => this.cruiseAt(s),
+        content: opts.content,
+      });
+    this.lane = Math.floor(LANES / 2);
+    this.x = this.prevX = laneX(this.lane);
+  }
+
+  get time(): number {
+    return this.tick * STEP;
+  }
+
+  get entities(): readonly Entity[] {
+    return this.course.entities;
+  }
+
+  /** 里程 s 处的巡航速度：从起始速度线性升到终点速度。 */
+  cruiseAt(s: number): number {
+    const t = this.tuning;
+    const k = Math.min(1, Math.max(0, s / t.length));
+    return t.speedStart + (t.speedEnd - t.speedStart) * k;
+  }
+
+  step(input: RunInput): void {
+    if (this.ended) {
+      this.coast();
+      return;
+    }
+    this.prevDistance = this.distance;
+    this.prevX = this.x;
+    this.prevY = this.y;
+
+    this.forward();
+    this.lateral(input);
+    this.vertical(input);
+    this.collide();
+    this.notices();
+
+    this.stumbleT = Math.max(0, this.stumbleT - STEP);
+    this.boostT = Math.max(0, this.boostT - STEP);
+    this.magnetT = Math.max(0, this.magnetT - STEP);
+    this.tick++;
+  }
+
+  /** 冲过终点后慢慢减速，画面继续跑一小段。 */
+  private coast(): void {
+    this.prevDistance = this.distance;
+    this.prevX = this.x;
+    this.prevY = this.y;
+    this.speed += (4 - this.speed) * Math.min(1, 2 * STEP);
+    this.distance += this.speed * STEP;
+    this.vx *= 0.9;
+    this.x += this.vx * STEP;
+    if (!this.grounded) {
+      this.vy -= GRAVITY * FALL_MULT * STEP;
+      this.y = Math.max(0, this.y + this.vy * STEP);
+      if (this.y === 0) {
+        this.vy = 0;
+        this.grounded = true;
+      }
+    }
+    this.tick++;
+  }
+
+  private forward(): void {
+    let target = this.cruiseAt(this.distance);
+    if (this.boostT > 0) target *= BOOST_MULT;
+    if (this.stumbleT > 0) target *= STUMBLE_MULT;
+    const rate = target > this.speed ? SPEED_UP : SPEED_DOWN;
+    this.speed += (target - this.speed) * Math.min(1, rate * STEP);
+    this.distance += this.speed * STEP;
+  }
+
+  private lateral(input: RunInput): void {
+    let targetX = input.targetX;
+    if (this.tuning.kid) {
+      if (input.lane !== 0) {
+        const lane = Math.min(LANES - 1, Math.max(0, this.lane + input.lane));
+        if (lane !== this.lane) {
+          this.lane = lane;
+          this.events.push({ type: "laneChange", lane, dir: input.lane });
+        }
+      }
+      targetX = laneX(this.lane);
+    }
+
+    let want: number;
+    if (targetX !== null) {
+      const cap = SIDE_SPEED * FOLLOW_MAX;
+      want = Math.max(-cap, Math.min(cap, (targetX - this.x) * FOLLOW_GAIN));
+    } else {
+      want = Math.max(-1, Math.min(1, input.steer)) * SIDE_SPEED;
+    }
+    want += this.wind * WIND_PUSH;
+
+    // 同向加速用 ACC，减速或反向用 BRAKE；空中只有一部分控制力。
+    const speeding = Math.sign(want) === Math.sign(this.vx) && Math.abs(want) > Math.abs(this.vx);
+    let a = speeding ? SIDE_ACC : SIDE_BRAKE;
+    if (!this.grounded) a *= AIR_CONTROL;
+    const dv = want - this.vx;
+    const maxDv = a * STEP;
+    this.vx += Math.abs(dv) <= maxDv ? dv : Math.sign(dv) * maxDv;
+
+    this.x += this.vx * STEP;
+    const lim = TRACK_HALF - PLAYER_HX;
+    if (this.x > lim || this.x < -lim) {
+      this.x = Math.max(-lim, Math.min(lim, this.x));
+      this.vx = 0;
+    }
+  }
+
+  private vertical(input: RunInput): void {
+    const pressed = input.jump && !this.jumpHeld;
+    this.jumpHeld = input.jump;
+    if (pressed) this.jumpBuf = JUMP_BUFFER;
+
+    this.coyote = this.grounded ? COYOTE : this.coyote - STEP;
+    if (!this.tuning.kid && this.jumpBuf > 0 && this.coyote > 0) {
+      this.vy = JUMP_V;
+      this.grounded = false;
+      this.bouncing = false;
+      this.coyote = 0;
+      this.jumpBuf = 0;
+      this.events.push({ type: "jump" });
+    }
+    this.jumpBuf = Math.max(0, this.jumpBuf - STEP);
+
+    if (this.grounded) return;
+    let g = GRAVITY;
+    if (this.vy < 0) g *= FALL_MULT;
+    else if (!input.jump && !this.bouncing) g *= CUT_MULT;
+    this.vy -= g * STEP;
+    this.y += this.vy * STEP;
+    if (this.y <= 0) {
+      const impact = -this.vy;
+      this.y = 0;
+      this.vy = 0;
+      this.grounded = true;
+      this.bouncing = false;
+      this.events.push({ type: "land", impact });
+    }
+  }
+
+  private collide(): void {
+    const list = this.course.entities;
+    // 游标跳过已经完全落在身后的物体。
+    while (
+      this.cursor < list.length &&
+      endOf(list[this.cursor] as Entity) < this.distance - NEAR_BEHIND
+    ) {
+      this.cursor++;
+    }
+    const me = swept(
+      this.x,
+      this.prevDistance,
+      this.distance,
+      this.y,
+      PLAYER_HX,
+      PLAYER_HS,
+      PLAYER_H,
+    );
+    const magnet: Box | null =
+      this.magnetT > 0
+        ? {
+            minX: this.x - MAGNET_R,
+            maxX: this.x + MAGNET_R,
+            minS: this.distance - 1,
+            maxS: this.distance + 5,
+            minY: this.y - MAGNET_R,
+            maxY: this.y + MAGNET_R,
+          }
+        : null;
+
+    let wind = 0;
+    let rainbow = false;
+    for (let i = this.cursor; i < list.length; i++) {
+      const e = list[i] as Entity;
+      if (startOf(e) > this.distance + 6) break;
+      if (!e.live) continue;
+      const box: Box = {
+        minX: e.x - e.hx,
+        maxX: e.x + e.hx,
+        minS: startOf(e),
+        maxS: endOf(e),
+        minY: e.y,
+        maxY: e.y + e.h,
+      };
+      const touching = overlaps(me, box);
+      switch (e.kind) {
+        case "star":
+          if (touching || (magnet && overlaps(magnet, box))) this.collectStar(e);
+          break;
+        case "block":
+        case "storm":
+          if (touching) this.hit(e, e.kind);
+          break;
+        case "bouncer":
+          if (touching && this.vy <= 0 && this.y <= e.h + 0.05) {
+            this.vy = BOUNCE_V;
+            this.y = Math.max(this.y, e.h * 0.5);
+            this.grounded = false;
+            this.bouncing = true;
+            this.coyote = 0;
+            this.events.push({ type: "bounce", e });
+          }
+          break;
+        case "rainbow":
+          if (touching && this.grounded) rainbow = true;
+          break;
+        case "wind":
+          if (this.distance >= startOf(e) && this.distance <= endOf(e)) wind = e.dir ?? 0;
+          break;
+        case "power":
+          if (touching) {
+            e.live = false;
+            if (e.power === "magnet") this.magnetT = MAGNET_T;
+            else this.shield = true;
+            this.events.push({ type: "power", e, power: e.power ?? "shield" });
+          }
+          break;
+        case "bubble":
+          if (touching) this.eatBubble(e);
+          break;
+        case "gate":
+          if (this.prevDistance < e.s && this.distance >= e.s) this.passGate(e);
+          break;
+        case "finish":
+          if (this.distance >= e.s) {
+            e.live = false;
+            this.ended = true;
+            this.events.push({ type: "finish" });
+          }
+          break;
+      }
+    }
+    this.wind = wind;
+    if (rainbow) {
+      if (!this.onRainbow) this.events.push({ type: "rainbow" });
+      this.boostT = Math.max(this.boostT, RAINBOW_LINGER);
+    }
+    this.onRainbow = rainbow;
+  }
+
+  private collectStar(e: Entity): void {
+    e.live = false;
+    this.stars++;
+    this.combo++;
+    this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.score += Math.round(STAR_POINTS * comboMult(this.combo));
+    this.events.push({ type: "star", e, combo: this.combo });
+  }
+
+  private hit(e: Entity, kind: HitKind): void {
+    e.live = false;
+    if (this.shield) {
+      this.shield = false;
+      this.events.push({ type: "shieldBreak", e });
+      return;
+    }
+    this.hits++;
+    this.combo = 0;
+    this.stumbleT = STUMBLE_T;
+    this.vx *= 0.3;
+    this.events.push({ type: "hit", e, kind });
+  }
+
+  private eatBubble(e: Entity): void {
+    e.live = false;
+    if (e.ok) {
+      this.bubblesOk++;
+      this.combo++;
+      this.maxCombo = Math.max(this.maxCombo, this.combo);
+      this.score += BUBBLE_POINTS;
+      this.events.push({ type: "bubbleGood", e });
+    } else {
+      this.bubblesBad++;
+      this.combo = 0;
+      const rule = this.course.segments[e.segment ?? 0]?.rule.prompt ?? "";
+      this.misses.push({ rule, label: e.label ?? "" });
+      this.events.push({ type: "bubbleBad", e });
+    }
+  }
+
+  private passGate(e: Entity): void {
+    const q = e.q;
+    if (!q) return;
+    const lane = laneOf(this.x);
+    e.hit = lane;
+    e.live = false;
+    const ok = lane === q.correct;
+    this.gateAnswers.push({ q, chosen: lane, ok });
+    if (ok) {
+      this.score += GATE_POINTS;
+      this.boostT = Math.max(this.boostT, GATE_BOOST_T);
+      this.events.push({ type: "gatePass", e, lane });
+    } else {
+      this.combo = 0;
+      this.events.push({ type: "gateWrong", e, lane });
+    }
+  }
+
+  /** 题目段的进出、关底大门的提前通知。 */
+  private notices(): void {
+    const segs = this.course.segments;
+    if (this.segment && this.distance >= this.segment.end) {
+      this.events.push({ type: "segmentEnd", seg: this.segment });
+      this.segment = null;
+    }
+    const next = segs[this.segCursor];
+    if (!this.segment && next && this.distance >= next.start) {
+      this.segment = next;
+      this.segCursor++;
+      this.events.push({ type: "segmentStart", seg: next });
+    }
+    const list = this.course.entities;
+    while (this.noticeCursor < list.length) {
+      const e = list[this.noticeCursor] as Entity;
+      if (e.s > this.distance + GATE_NOTICE) break;
+      if (e.kind === "gate") this.events.push({ type: "gateAhead", e });
+      this.noticeCursor++;
+    }
+  }
+
+  /** 可比较的快照，用于确定性测试。 */
+  snapshot() {
+    return {
+      tick: this.tick,
+      distance: this.distance,
+      x: this.x,
+      y: this.y,
+      vx: this.vx,
+      vy: this.vy,
+      speed: this.speed,
+      score: this.score,
+      stars: this.stars,
+      combo: this.combo,
+      hits: this.hits,
+      bubbles: [this.bubblesOk, this.bubblesBad],
+      gates: this.gateAnswers.map((a) => [a.chosen, a.ok]),
+      ended: this.ended,
+    };
+  }
+}

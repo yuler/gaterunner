@@ -10,14 +10,19 @@ export type Screen = "menu" | "subjects" | "pause" | "results" | null;
 
 export interface ResultView {
   title: string;
-  stars: number | null;
+  /** 幼儿模式的评价星（1~3），四年级为 null。 */
+  rating: number | null;
   score: number;
-  correct: number;
-  total: number;
-  maxStreak: number;
+  stars: number;
+  bubblesOk: number;
+  bubblesBad: number;
+  gatesOk: number;
+  gatesTotal: number;
+  maxCombo: number;
   seconds: number;
   record: boolean;
-  wrong: { prompt: string; chosen: string; correct: string }[];
+  /** 错题回顾：大门答错 + 吃错的泡泡。 */
+  review: { prompt: string; chosen: string; correct: string }[];
 }
 
 export interface UiHandlers {
@@ -87,9 +92,10 @@ export class Ui {
     first?.focus({ preventScroll: true });
   }
 
-  setHud(visible: boolean, arrows: boolean): void {
+  setHud(visible: boolean, arrows = false, jump = false): void {
     this.hud.hidden = !visible;
     this.arrows.hidden = !(visible && arrows);
+    el("jumpBtn").hidden = !(visible && jump);
   }
 
   setVoice(on: boolean): void {
@@ -111,21 +117,23 @@ export class Ui {
   showResults(r: ResultView): void {
     el("resultTitle").textContent = r.title;
     const stars = el("stars");
-    stars.hidden = r.stars === null;
-    if (r.stars !== null) stars.textContent = "★".repeat(r.stars) + "☆".repeat(3 - r.stars);
-    el("resultScore").textContent = `${r.score} 分`;
-    el("resultStats").textContent =
-      `答对 ${r.correct} / ${r.total} · 最高连击 ${r.maxStreak} · 用时 ${Math.round(r.seconds)} 秒`;
+    stars.hidden = r.rating === null;
+    if (r.rating !== null) stars.textContent = "★".repeat(r.rating) + "☆".repeat(3 - r.rating);
+    el("resultScore").textContent = `${r.score} 分 · ⭐ ${r.stars}`;
+    const parts = [`答对泡泡 ${r.bubblesOk}`, `吃错 ${r.bubblesBad}`];
+    if (r.gatesTotal > 0) parts.push(`大门 ${r.gatesOk} / ${r.gatesTotal}`);
+    parts.push(`最高连击 ${r.maxCombo}`, `用时 ${Math.round(r.seconds)} 秒`);
+    el("resultStats").textContent = parts.join(" · ");
     el("record").hidden = !r.record;
 
     const review = el("review");
     review.replaceChildren();
-    if (r.wrong.length === 0) {
+    if (r.review.length === 0) {
       const li = document.createElement("li");
-      li.textContent = "全部答对，太棒了！";
+      li.textContent = "一个都没错，太棒了！";
       review.append(li);
     }
-    for (const w of r.wrong) {
+    for (const w of r.review) {
       const li = document.createElement("li");
       const q = document.createElement("div");
       q.textContent = w.prompt;
@@ -134,7 +142,8 @@ export class Ui {
       bad.textContent = w.chosen;
       const good = document.createElement("b");
       good.textContent = w.correct;
-      a.append("你选了 ", bad, "，正确答案是 ", good);
+      if (w.correct) a.append("你选了 ", bad, "，正确答案是 ", good);
+      else a.append("吃了 ", bad, "，它不符合规则");
       li.append(q, a);
       review.append(li);
     }
@@ -143,5 +152,9 @@ export class Ui {
 
   arrowButtons(): [HTMLElement, HTMLElement] {
     return [el("leftBtn"), el("rightBtn")];
+  }
+
+  jumpButton(): HTMLElement {
+    return el("jumpBtn");
   }
 }

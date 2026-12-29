@@ -1,4 +1,4 @@
-import { MAX_STEPS, STEP } from "./config.ts";
+import { MAX_STEPS, STEP } from "./tuning.ts";
 
 /**
  * 固定步长累加器。每帧把真实耗时喂进来，返回本帧该走几步 sim；

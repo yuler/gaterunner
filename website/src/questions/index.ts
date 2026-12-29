@@ -1,11 +1,11 @@
 import type { ModeId, Subject } from "../game/modes.ts";
-import type { QuestionSource } from "../sim/sim.ts";
+import type { Content } from "../sim/content.ts";
 
 /**
- * 按模式和科目动态加载题库。每个题库是独立的代码块，选了才下载。
- * 第 3 步之前所有科目都先用占位题库。
+ * 按模式和科目动态加载题目。题库是独立的代码块，进游戏前才下载。
+ * 原型阶段用占位题目，第 3 步换成仓库根目录 questions/ 下的 JSON 题库。
  */
-export async function loadQuestions(_mode: ModeId, _subject: Subject): Promise<QuestionSource> {
-  const { placeholder } = await import("./placeholder.ts");
-  return placeholder;
+export async function loadContent(mode: ModeId, subject: Subject): Promise<Content> {
+  const { contentFor } = await import("./placeholder.ts");
+  return contentFor(mode, subject);
 }

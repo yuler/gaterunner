@@ -5,6 +5,7 @@ import {
   Group,
   IcosahedronGeometry,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   ShaderMaterial,
 } from "three";
@@ -40,6 +41,7 @@ export class Sprite {
   readonly root = new Group();
   private readonly body = new Group();
   private readonly shadow: Mesh<CircleGeometry, ShaderMaterial>;
+  private readonly shieldMesh: Mesh<IcosahedronGeometry, MeshBasicMaterial>;
   private prevX = 0;
   private lean = 0;
 
@@ -96,27 +98,86 @@ export class Sprite {
     );
     this.shadow.position.y = 0.02;
     this.root.add(this.shadow);
+
+    this.shieldMesh = new Mesh(
+      new IcosahedronGeometry(0.85, 3),
+      new MeshBasicMaterial({
+        color: new Color(0.5, 1.4, 2.2),
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+      }),
+    );
+    this.shieldMesh.visible = false;
+    this.root.add(this.shieldMesh);
   }
 
-  /** x：插值后的横向位置；speed：当前速度；dt：真实帧时长。 */
-  update(time: number, dt: number, x: number, speed: number): void {
-    const vx = dt > 0 ? (x - this.prevX) / dt : 0;
-    this.prevX = x;
-    this.lean += (-vx * 0.05 - this.lean) * Math.min(1, dt * 12);
+  /** 落地冲击带来的压扁量，指数衰减。 */
+  private landSquash = 0;
+  private spin = 0;
+  private spinV = 0;
 
-    const hop = Math.abs(Math.sin(time * (7 + speed * 0.12)));
-    const y = 0.5 + hop * 0.22;
-    // 落地压扁、腾空拉长，体积大致守恒。
-    const sy = 0.88 + hop * 0.2;
+  /** 落地：impact 是落地瞬间的下落速度。 */
+  land(impact: number): void {
+    this.landSquash = Math.min(0.45, impact * 0.035);
+  }
+
+  /** 撞到障碍：翻一个跟头。 */
+  stumble(): void {
+    this.spinV = 14;
+  }
+
+  /**
+   * x / y：插值后的位置；vy：纵向速度；stumbling：是否在绊倒减速中。
+   * 程序化动画：地面上弹跳、空中按速度拉伸、落地压扁回弹、切道倾斜。
+   */
+  update(s: {
+    time: number;
+    dt: number;
+    x: number;
+    y: number;
+    vy: number;
+    grounded: boolean;
+    speed: number;
+    shield: boolean;
+  }): void {
+    const { time, dt } = s;
+    const vx = dt > 0 ? (s.x - this.prevX) / dt : 0;
+    this.prevX = s.x;
+    this.lean += (-vx * 0.035 - this.lean) * Math.min(1, dt * 12);
+    this.landSquash *= Math.exp(-dt * 10);
+
+    let bodyY: number;
+    let sy: number;
+    if (s.grounded) {
+      const hop = Math.abs(Math.sin(time * (7 + s.speed * 0.12)));
+      bodyY = 0.5 + hop * 0.18;
+      sy = 0.9 + hop * 0.16 - this.landSquash;
+    } else {
+      bodyY = 0.5;
+      // 上升拉长、下落时略压扁，速度越快越明显。
+      sy = 1 + Math.max(-0.15, Math.min(0.25, s.vy * 0.025));
+    }
     const sxz = 1 / Math.sqrt(sy);
 
-    this.root.position.x = x;
-    this.body.position.y = y;
+    // 绊倒：向前翻滚一圈，用阻尼收住。
+    this.spin += this.spinV * dt;
+    this.spinV *= Math.exp(-dt * 3);
+    if (this.spinV < 0.5) this.spin *= Math.exp(-dt * 10);
+
+    this.root.position.x = s.x;
+    this.body.position.y = s.y + bodyY;
     this.body.scale.set(sxz, sy, sxz);
     this.body.rotation.z = this.lean;
-    this.body.rotation.x = -0.12 - speed * 0.004;
+    this.body.rotation.x = -0.12 - s.speed * 0.004 - this.spin;
 
-    const k = 1 - hop * 0.45;
+    this.shieldMesh.visible = s.shield;
+    this.shieldMesh.position.y = s.y + 0.55;
+    this.shieldMesh.rotation.y = time * 1.5;
+    this.shieldMesh.scale.setScalar(1 + Math.sin(time * 6) * 0.04);
+
+    // 阴影留在地面，离地越高越小越淡。
+    const k = Math.max(0.25, 1 - s.y * 0.25);
     this.shadow.scale.set(k, 1, k);
     (this.shadow.material.uniforms.uStrength as { value: number }).value = 0.55 * k;
   }

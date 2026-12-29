@@ -109,6 +109,71 @@
       #view {
         right: max(12px, env(safe-area-inset-right));
       }
+      #progress {
+        position: fixed;
+        top: max(6px, env(safe-area-inset-top));
+        left: 50%;
+        width: min(46vw, 360px);
+        height: 6px;
+        transform: translateX(-50%);
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.25);
+        overflow: hidden;
+        pointer-events: none;
+      }
+      #progressFill,
+      #segFill {
+        width: 100%;
+        height: 100%;
+        transform-origin: left;
+        transform: scaleX(0);
+        background: linear-gradient(90deg, #ff9ec7, #ffe07a, #8fe3b0, #7ab8ff, #b59cff);
+      }
+      #question[data-kind="rule"] {
+        color: #fff6b0;
+      }
+      #seg {
+        position: fixed;
+        top: calc(max(16px, env(safe-area-inset-top)) + min(54px, 10vw));
+        left: 50%;
+        width: min(50vw, 280px);
+        height: 8px;
+        transform: translateX(-50%);
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.25);
+        overflow: hidden;
+        pointer-events: none;
+      }
+      #seg[hidden] {
+        display: none;
+      }
+      #segFill {
+        transform: scaleX(1);
+        background: #fff6b0;
+      }
+      #powers {
+        position: fixed;
+        right: max(14px, env(safe-area-inset-right));
+        top: calc(max(12px, env(safe-area-inset-top)) + 52px);
+        font-size: 26px;
+        pointer-events: none;
+      }
+      #jumpBtn {
+        position: fixed;
+        right: max(16px, env(safe-area-inset-right));
+        bottom: max(20px, env(safe-area-inset-bottom));
+        width: 92px;
+        height: 92px;
+        border-radius: 50%;
+        border: 4px solid rgba(255, 255, 255, 0.8);
+        background: rgba(60, 50, 140, 0.45);
+        font-size: 28px;
+        font-weight: 800;
+        touch-action: none;
+      }
+      #jumpBtn[hidden] {
+        display: none;
+      }
       #hint {
         position: fixed;
         top: calc(max(16px, env(safe-area-inset-top)) + min(90px, 18vw));
@@ -269,9 +334,13 @@
   <body>
     <canvas id="game"></canvas>
     <div id="hud" hidden>
+      <div id="progress"><div id="progressFill"></div></div>
       <div id="question"></div>
+      <div id="seg" hidden><div id="segFill"></div></div>
       <div id="score"></div>
       <div id="hint"></div>
+      <div id="powers"></div>
+      <button id="jumpBtn" type="button" aria-label="跳">跳</button>
       <button id="pauseBtn" class="chip" type="button" aria-label="暂停">❚❚ 暂停</button>
     </div>
     <button id="view" class="chip" type="button">切换视角 C</button>
@@ -285,11 +354,11 @@
     <div id="menu" class="overlay" hidden>
       <div class="card">
         <h1>云门冲刺</h1>
-        <p class="sub">冲过写着正确答案的门！</p>
-        <button class="big kid" type="button" data-mode="kid">幼儿启蒙<small>2 条跑道 · 慢慢跑 · 认东西和字</small></button>
-        <button class="big" type="button" data-mode="g4">四年级闯关<small>3 条跑道 · 越跑越快 · 口算 / 语文 / 英语</small></button>
+        <p class="sub">在云上奔跑，吃星星，跳过乌云！</p>
+        <button class="big kid" type="button" data-mode="kid">幼儿启蒙<small>3 条跑道 · 慢慢跑 · 认东西和字</small></button>
+        <button class="big" type="button" data-mode="g4">四年级闯关<small>宽云道 · 会跳 · 越跑越快 · 口算 / 语文 / 英语</small></button>
         <button id="voiceBtn" class="ghost" type="button"></button>
-        <p class="sub">电脑：A / D 或 ← → 换道，C 换视角，Esc 暂停<br />手机：左右滑动或点屏幕左右两边</p>
+        <p class="sub">电脑：A / D 或 ← → 左右，空格跳，C 换视角，Esc 暂停<br />手机：按住屏幕左右拖动，上滑或点“跳”</p>
       </div>
     </div>
 

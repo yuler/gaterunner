@@ -8,11 +8,12 @@ interface Pose {
   follow: number;
 }
 
+// 跑道放宽到 12 米后，鸟瞰再拉高拉远一点，左右两边都看得到。
 const BIRD: Pose = {
-  pos: new Vector3(0, 6.2, 7.6),
-  look: new Vector3(0, 0.6, -10),
-  fov: 55,
-  follow: 0.55,
+  pos: new Vector3(0, 6.8, 8.6),
+  look: new Vector3(0, 0.8, -12),
+  fov: 58,
+  follow: 0.6,
 };
 const FPV: Pose = {
   pos: new Vector3(0, 1.05, 0.05),
@@ -68,7 +69,7 @@ export class CameraRig {
     this.camera.updateProjectionMatrix();
   }
 
-  update(dt: number, time: number, playerX: number, speedFov: number): void {
+  update(dt: number, time: number, playerX: number, playerY: number, speedFov: number): void {
     const target = this.view === "fpv" ? 1 : 0;
     const step = dt / BLEND_TIME;
     this.blend =
@@ -82,6 +83,10 @@ export class CameraRig {
     look.lerpVectors(BIRD.look, FPV.look, e);
     pos.x += playerX * follow;
     look.x += playerX * follow * 0.8;
+    // 跳起来时：第一人称完全跟随，鸟瞰只跟一部分，保持地面在画面里。
+    const lift = 0.35 + 0.65 * e;
+    pos.y += playerY * lift;
+    look.y += playerY * lift * 0.7;
 
     this.shakeAmp *= Math.exp(-dt * 9);
     this.fovKick *= Math.exp(-dt * 4);

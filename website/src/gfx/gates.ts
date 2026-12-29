@@ -16,8 +16,19 @@ import {
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { laneX } from "../sim/config.ts";
-import type { GateRow } from "../sim/sim.ts";
+import type { Question } from "../sim/content.ts";
+
+/** 一排门：直接用 sim 里的关底大门实体（id、里程 s、题目 q、穿过的门 hit）。 */
+export interface GateRow {
+  id: number;
+  s: number;
+  q?: Question;
+  hit?: number;
+}
+
+const NO_Q: Question = { prompt: "", options: [], correct: -1 };
+const qOf = (r: GateRow) => r.q ?? NO_Q;
+const hitOf = (r: GateRow) => r.hit ?? -1;
 
 export const FONT_STACK = '"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif';
 
@@ -109,7 +120,7 @@ export class Gates {
   constructor(
     private readonly parent: Group,
     private readonly lanes: number,
-    laneW: number,
+    private readonly laneW: number,
   ) {
     this.panelW = laneW * 0.86;
     const count = ROW_SLOTS * lanes;
@@ -176,7 +187,7 @@ export class Gates {
     slot.vanish = 0;
     slot.flash.fill(0);
     for (let lane = 0; lane < this.lanes; lane++) {
-      this.drawCell(idx * this.lanes + lane, row.q.options[lane] ?? "");
+      this.drawCell(idx * this.lanes + lane, qOf(row).options[lane] ?? "");
     }
     this.atlas.needsUpdate = true;
   }
@@ -195,9 +206,10 @@ export class Gates {
     const slot = this.slots[idx];
     if (!slot) return;
     slot.flash[lane] = 1;
-    const correct = row.q.correct;
-    this.drawCell(idx * this.lanes + correct, row.q.options[correct] ?? "", "ok");
-    if (lane !== correct) this.drawCell(idx * this.lanes + lane, row.q.options[lane] ?? "", "bad");
+    const correct = qOf(row).correct;
+    this.drawCell(idx * this.lanes + correct, qOf(row).options[correct] ?? "", "ok");
+    if (lane !== correct)
+      this.drawCell(idx * this.lanes + lane, qOf(row).options[lane] ?? "", "bad");
     this.atlas.needsUpdate = true;
   }
 
@@ -213,7 +225,7 @@ export class Gates {
 
   /** 门排在世界中的 z 坐标。 */
   worldZ(row: GateRow, distance: number): number {
-    return -(row.at - distance);
+    return -(row.s - distance);
   }
 
   update(distance: number, dt: number, time: number): void {
@@ -227,7 +239,7 @@ export class Gates {
           this.hide(i);
           continue;
         }
-        const resolved = row.hit >= 0;
+        const resolved = hitOf(row) >= 0;
         if (resolved) slot.vanish = Math.min(1, slot.vanish + dt * 1.6);
         const f = (slot.flash[lane] ?? 0) * Math.exp(-dt * 5);
         slot.flash[lane] = f;
@@ -238,9 +250,9 @@ export class Gates {
         this.aFlash.setX(i, f);
 
         const z = this.worldZ(row, distance);
-        const grow = resolved && lane === row.hit ? 1 + slot.vanish * 0.6 : 1;
+        const grow = resolved && lane === hitOf(row) ? 1 + slot.vanish * 0.6 : 1;
         const scale = slot.vanish >= 1 ? 0 : grow * (1 - slot.vanish * 0.4);
-        p.set(laneX(lane, this.lanes), PANEL_Y, z);
+        p.set((lane - (this.lanes - 1) / 2) * this.laneW, PANEL_Y, z);
         sc.set(scale, scale, scale);
         m.compose(p, q, sc);
         this.panels.setMatrixAt(i, m);
@@ -259,9 +271,9 @@ export class Gates {
 
   private tint(row: GateRow, lane: number, out: Color): Color {
     out.copy(LANE_TINTS[lane % LANE_TINTS.length] as Color);
-    if (row.hit < 0) return out;
-    if (lane === row.q.correct) return out.copy(GOOD);
-    if (lane === row.hit) return out.copy(BAD);
+    if (hitOf(row) < 0) return out;
+    if (lane === qOf(row).correct) return out.copy(GOOD);
+    if (lane === hitOf(row)) return out.copy(BAD);
     return out.multiplyScalar(0.4);
   }
 

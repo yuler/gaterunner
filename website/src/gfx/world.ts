@@ -13,34 +13,44 @@ import {
   WebGLRenderer,
 } from "three";
 import type { Tier } from "../perf/tiers.ts";
-import { LANE_WIDTH, laneX } from "../sim/config.ts";
-import type { GateRow } from "../sim/sim.ts";
+import type { Entity } from "../sim/entities.ts";
+import { LANE_W, LANES, laneX } from "../sim/tuning.ts";
 import { CameraRig } from "./camera.ts";
 import { Gates } from "./gates.ts";
 import { Sprite } from "./models/sprite.ts";
 import { Particles } from "./particles.ts";
 import { Post } from "./post.ts";
+import { Props } from "./props.ts";
 import { prewarm } from "./ready.ts";
 import { bakeEnvironment, createSky, SUN_DIR } from "./sky.ts";
 import { Track } from "./track.ts";
 
+const GOLD = new Color(1.0, 0.8, 0.25);
 const GOOD = new Color(0.5, 1.0, 0.7);
 const BAD = new Color(1.0, 0.15, 0.1);
+const GREY = new Color(0.5, 0.5, 0.6);
+const CYAN = new Color(0.4, 1.0, 1.4);
 const WHITE = new Color(1, 1, 1);
 
 export interface FrameState {
   dt: number;
   time: number;
-  /** 插值后的里程和横向位置。 */
+  /** 插值后的里程、横向位置、高度。 */
   distance: number;
   x: number;
+  y: number;
+  vy: number;
+  grounded: boolean;
   speed: number;
-  /** 本模式的初速度，用来换算“速度感”。 */
+  /** 本模式的起始速度，用来换算“速度感”。 */
   baseSpeed: number;
+  shield: boolean;
+  boosting: boolean;
+  entities: readonly Entity[];
 }
 
 /**
- * 画面层：场景、相机、后处理。只接收 sim 的结果，不包含任何游戏规则。
+ * 画面层：场景、相机、后处理。只接收 sim 的结果和事件，不包含任何游戏规则。
  */
 export class World {
   readonly renderer: WebGLRenderer;
@@ -51,15 +61,16 @@ export class World {
   private readonly sky: Mesh<SphereGeometry, ShaderMaterial>;
   private readonly sprite = new Sprite();
   private readonly particles: Particles;
+  private readonly props: Props;
   private readonly post: Post;
-  private track: Track;
+  private readonly track: Track;
   private gates: Gates;
-  private lanes: number;
   private flash = 0;
   private readonly flashColor = new Color();
+  private time = 0;
   prewarmMs = 0;
 
-  constructor(canvas: HTMLCanvasElement, tier: Tier, lanes: number) {
+  constructor(canvas: HTMLCanvasElement, tier: Tier) {
     const renderer = new WebGLRenderer({
       canvas,
       antialias: false, // MSAA 在场景渲染目标上做
@@ -92,9 +103,9 @@ export class World {
     scene.add(sun);
 
     scene.add(this.root);
-    this.lanes = lanes;
-    this.track = new Track(this.root, lanes, LANE_WIDTH);
-    this.gates = new Gates(this.root, lanes, LANE_WIDTH);
+    this.track = new Track(this.root, LANES, LANE_W);
+    this.gates = new Gates(this.root, LANES, LANE_W);
+    this.props = new Props(this.root);
     this.particles = new Particles(this.root);
     this.particles.setCap(tier.particles);
     scene.add(this.sprite.root);
@@ -106,18 +117,11 @@ export class World {
     return `${gl.drawingBufferWidth}×${gl.drawingBufferHeight}`;
   }
 
-  /** 换模式时车道数变化，重建跑道和门。材质的着色器程序会被缓存复用，不会重新编译。 */
-  setLanes(lanes: number): void {
-    if (lanes === this.lanes) {
-      this.gates.dispose();
-      this.gates = new Gates(this.root, lanes, LANE_WIDTH);
-      return;
-    }
-    this.lanes = lanes;
-    this.track.dispose();
+  /** 新的一局：清掉上一局的门和文字图集。 */
+  newRun(): void {
     this.gates.dispose();
-    this.track = new Track(this.root, lanes, LANE_WIDTH);
-    this.gates = new Gates(this.root, lanes, LANE_WIDTH);
+    this.gates = new Gates(this.root, LANES, LANE_W);
+    this.props.reset();
   }
 
   setTier(tier: Tier): void {
@@ -132,50 +136,106 @@ export class World {
     this.rig.setAspect(width / height);
   }
 
-  async prewarm(): Promise<void> {
+  async prewarm(entities: readonly Entity[]): Promise<void> {
+    // 预热时让每类道具至少有一个实例在场景里，保证它们的着色器都被编译。
     this.track.update(0);
+    this.props.update(entities, 0, 0, 0);
     this.gates.update(0, 0, 0);
-    this.rig.update(0, 0, 0, 0);
+    this.rig.update(0, 0, 0, 0, 0);
     this.prewarmMs = await prewarm(this.renderer, this.scene, this.rig.camera, this.post);
   }
 
-  // ---------- sim 事件 ----------
+  // ---------- sim 事件 → 画面反馈 ----------
 
-  assign(row: GateRow): void {
-    this.gates.assign(row);
+  star(e: Entity, distance: number, combo: number): void {
+    const n = combo > 20 ? 10 : 6;
+    this.particles.burst(e.x, e.y + 0.45, -(e.s - distance), GOLD, n);
   }
 
-  release(id: number): void {
-    this.gates.release(id);
+  bubbleGood(e: Entity, distance: number): void {
+    this.particles.burst(e.x, e.y + 0.8, -(e.s - distance), GOOD, 36);
+    this.particles.burst(e.x, e.y + 1.6, -(e.s - distance), GOLD, 24);
+    this.rig.kick(4);
+    this.pulse(WHITE, 0.2);
   }
 
-  pass(row: GateRow, lane: number, distance: number): void {
-    this.gates.mark(row, lane);
-    const z = this.gates.worldZ(row, distance);
-    this.particles.burst(laneX(lane, this.lanes), 1.35, z, GOOD, 48);
-    this.rig.kick(6);
-    this.flash = Math.max(this.flash, 0.25);
-    this.flashColor.copy(WHITE);
+  bubbleBad(e: Entity, distance: number): void {
+    this.particles.burst(e.x, e.y + 0.8, -(e.s - distance), GREY, 20);
+    this.rig.shake(0.05);
   }
 
-  wrong(row: GateRow, lane: number): void {
-    this.gates.mark(row, lane);
+  hit(e: Entity, distance: number): void {
+    this.particles.burst(e.x, 0.8, -(e.s - distance), GREY, 30);
+    this.sprite.stumble();
+    this.rig.shake(0.16);
+    this.pulse(BAD, 0.5);
+  }
+
+  shieldBreak(e: Entity, distance: number): void {
+    this.particles.burst(e.x, 0.8, -(e.s - distance), CYAN, 40);
+    this.rig.shake(0.06);
+    this.pulse(CYAN, 0.3);
+  }
+
+  bounce(e: Entity): void {
+    this.props.bounced(e, this.time);
+    this.rig.kick(5);
+  }
+
+  land(impact: number): void {
+    this.sprite.land(impact);
+    if (impact > 12) this.rig.shake(0.05);
+  }
+
+  power(e: Entity, distance: number): void {
+    const c = e.power === "magnet" ? new Color(1.4, 0.4, 0.5) : CYAN;
+    this.particles.burst(e.x, e.y + 0.6, -(e.s - distance), c, 32);
+    this.pulse(c, 0.25);
+  }
+
+  boost(): void {
+    this.rig.kick(7);
+  }
+
+  gateAhead(e: Entity): void {
+    this.gates.assign(e);
+  }
+
+  gatePass(e: Entity, lane: number, distance: number): void {
+    this.gates.mark(e, lane);
+    this.particles.burst(laneX(lane), 1.35, -(e.s - distance), GOOD, 60);
+    this.rig.kick(8);
+    this.pulse(WHITE, 0.3);
+  }
+
+  gateWrong(e: Entity, lane: number): void {
+    this.gates.mark(e, lane);
     this.rig.shake(0.12);
-    this.flash = 0.55;
-    this.flashColor.copy(BAD);
+    this.pulse(BAD, 0.55);
+  }
+
+  gateGone(e: Entity): void {
+    this.gates.release(e.id);
+  }
+
+  private pulse(c: Color, amount: number): void {
+    this.flash = Math.max(this.flash, amount);
+    this.flashColor.copy(c);
   }
 
   // ---------- 每帧 ----------
 
   render(s: FrameState): void {
-    const speedN = Math.max(0, (s.speed - s.baseSpeed) / s.baseSpeed);
+    this.time = s.time;
+    const speedN = Math.max(0, (s.speed - s.baseSpeed) / Math.max(1, s.baseSpeed));
     this.track.uniforms.uDist.value = s.distance % 1024;
     this.track.uniforms.uSpeed.value = s.speed;
     this.track.update(s.distance);
+    this.props.update(s.entities, s.distance, s.time, s.dt);
     this.gates.update(s.distance, s.dt, s.time);
     this.particles.update(s.dt, s.speed, s.time);
-    this.sprite.update(s.time, s.dt, s.x, s.speed);
-    this.rig.update(s.dt, s.time, s.x, speedN * 14);
+    this.sprite.update(s);
+    this.rig.update(s.dt, s.time, s.x, s.y, speedN * 10 + (s.boosting ? 6 : 0));
     this.sprite.visible = !this.rig.firstPerson;
     this.sky.position.copy(this.rig.camera.position);
     (this.sky.material.uniforms.uTime as { value: number }).value = s.time;
@@ -183,7 +243,7 @@ export class World {
     this.flash *= Math.exp(-s.dt * 5);
     this.renderer.info.reset();
     this.post.render(this.renderer, this.scene, this.rig.camera, {
-      speed: Math.min(1, speedN * 1.6),
+      speed: Math.min(1, speedN * 1.2 + (s.boosting ? 0.6 : 0)),
       time: s.time,
       flashColor: this.flashColor,
       flash: this.flash,

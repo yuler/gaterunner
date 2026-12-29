@@ -67,7 +67,7 @@ mise run preview      # 跑生产二进制 http://127.0.0.1:8080
 mise run clean
 ```
 
-调试：按 `` ` `` 开关性能面板，URL 加 `?tier=high|mid|lite` 强制画质档位。
+调试：按 `` ` `` 开关性能面板。URL 参数：`?tier=high|mid|lite` 强制画质档位；`?seed=123` 固定赛道；`?skip=800` 开局快进到 800 米处。
 
 ## 原始规划目录结构
 

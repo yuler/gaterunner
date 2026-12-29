@@ -1,6 +1,5 @@
 import type { Sound } from "./audio/sound.ts";
 import { Game } from "./game/game.ts";
-import { MODES } from "./game/modes.ts";
 import { World } from "./gfx/world.ts";
 import { Hud } from "./hud.ts";
 import { Input } from "./input.ts";
@@ -45,7 +44,7 @@ async function start(): Promise<void> {
 
   // ---------- 画面 ----------
   const canvas = document.getElementById("game") as HTMLCanvasElement;
-  const world = new World(canvas, tier, MODES.g4.run.lanes);
+  const world = new World(canvas, tier);
   if (saved.view !== world.rig.view) world.rig.toggle();
   const applySize = () => world.resize(window.innerWidth, window.innerHeight, governor.quality.dpr);
   applySize();
@@ -99,6 +98,7 @@ async function start(): Promise<void> {
   });
   ui.setVoice(saved.voice);
 
+  const touch = matchMedia("(pointer: coarse)").matches;
   game = new Game(
     world,
     hud,
@@ -106,8 +106,10 @@ async function start(): Promise<void> {
     input,
     () => sound,
     () => governor.newRun(),
+    touch,
   );
   input.onPause = () => game.togglePause();
+  input.getX = () => game.playerX;
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) game.pause();
   });
@@ -115,15 +117,24 @@ async function start(): Promise<void> {
   // pointerdown 比 click 少 100ms 左右的延迟，小朋友按下去就有反应。
   leftBtn.addEventListener("pointerdown", (e) => {
     e.preventDefault();
-    input.push(-1);
+    input.pushLane(-1);
   });
   rightBtn.addEventListener("pointerdown", (e) => {
     e.preventDefault();
-    input.push(1);
+    input.pushLane(1);
   });
+  const jumpBtn = ui.jumpButton();
+  jumpBtn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    jumpBtn.setPointerCapture(e.pointerId);
+    input.setJumpButton(true);
+  });
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
+    jumpBtn.addEventListener(ev, () => input.setJumpButton(false));
+  }
 
   // ---------- 预热后进入主菜单 ----------
-  await world.prewarm();
+  await world.prewarm(await game.demoEntities());
   document.getElementById("loader")?.setAttribute("hidden", "");
   game.showMenu();
 
