@@ -79,6 +79,12 @@ async function start(): Promise<void> {
   renderer.info.autoReset = false;
   renderer.setClearColor(0x000000, 1);
 
+  const gl = renderer.getContext();
+  const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+  const gpu = String(
+    dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+  );
+
   // ---------- 场景 ----------
   const scene = new Scene();
   scene.environment = bakeEnvironment(renderer);
@@ -254,6 +260,8 @@ async function start(): Promise<void> {
       triangles: renderer.info.render.triangles,
       view: rig.view,
       prewarmMs,
+      gpu,
+      res: `${gl.drawingBufferWidth}×${gl.drawingBufferHeight}`,
     });
   };
   requestAnimationFrame(frame);

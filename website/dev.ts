@@ -2,10 +2,12 @@
  * 本地开发服务器：Bun 直接加载 index.html（自动打包 TS，支持 HMR），
  * /api/* 转发给 Go 服务（mise 任务 api:dev 用 air 热重载）。
  */
+import { networkInterfaces } from "node:os";
 import index from "./index.html";
 
 const API_ORIGIN = process.env.API_ORIGIN ?? "http://127.0.0.1:8080";
 const PORT = Number(process.env.WEB_PORT ?? 5173);
+const HOST = process.env.WEB_HOST ?? "0.0.0.0";
 
 /** 逐跳头部，不能原样转发。 */
 const HOP = ["connection", "keep-alive", "transfer-encoding", "upgrade", "host", "content-length"];
@@ -45,6 +47,8 @@ async function publicFile(pathname: string): Promise<Response | null> {
 
 const server = Bun.serve({
   port: PORT,
+  // 监听所有网卡，方便同一 Wi-Fi 下用手机/平板真机测试。
+  hostname: HOST,
   development: { hmr: true, console: true },
   routes: {
     "/": index,
@@ -56,4 +60,18 @@ const server = Bun.serve({
   },
 });
 
-console.log(`website dev: ${server.url}  (api → ${API_ORIGIN})`);
+/** 本机的局域网 IPv4 地址。 */
+function lanAddresses(): string[] {
+  const out: string[] = [];
+  for (const list of Object.values(networkInterfaces())) {
+    for (const a of list ?? []) {
+      if (a.family === "IPv4" && !a.internal) out.push(a.address);
+    }
+  }
+  return out;
+}
+
+console.log(`website dev: http://localhost:${server.port}/  (api → ${API_ORIGIN})`);
+if (HOST === "0.0.0.0") {
+  for (const ip of lanAddresses()) console.log(`  局域网: http://${ip}:${server.port}/`);
+}

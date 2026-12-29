@@ -9,6 +9,7 @@ BOARD_SECRET = "dev-only-board-secret-not-for-prod"
 API_ADDR = "127.0.0.1:8080"
 API_ORIGIN = "http://127.0.0.1:8080"
 WEB_PORT = "5173"
+WEB_HOST = "0.0.0.0"
 DB_PATH = "{{config_root}}/api/data/gaterunner.db"
 
 # ---------- website ----------

@@ -14,6 +14,9 @@ export interface DebugInfo {
   triangles: number;
   view: string;
   prewarmMs: number;
+  gpu: string;
+  /** 实际渲染分辨率（物理像素）。 */
+  res: string;
 }
 
 /** DOM HUD：题目固定在屏幕上方，不受镜头影响；调试面板按 ` 键开关。 */
@@ -48,8 +51,9 @@ export class Hud {
     this.debug.textContent = [
       `fps ${info.fps.toFixed(0)}  frame ${info.frameMs.toFixed(1)}ms  p90 ${info.p90.toFixed(1)}ms`,
       `tier ${info.tier}  dpr ${info.dpr}  view ${info.view}`,
-      `calls ${info.calls}  tris ${info.triangles}`,
+      `calls ${info.calls}  tris ${info.triangles}  res ${info.res}`,
       `prewarm ${info.prewarmMs.toFixed(0)}ms`,
+      info.gpu,
     ].join("\n");
   }
 }
