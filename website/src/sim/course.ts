@@ -33,13 +33,20 @@ const START_CLEAR = 40;
 const END_CLEAR = 50;
 /** 题目段的间隔（秒）和时长（秒）。 */
 const SEG_GAP: [number, number] = [30, 60];
-const SEG_TIME = 12;
+const SEG_TIME = 15;
 /** 第一段题目最早出现的时间（秒）。 */
 const FIRST_SEG = 20;
 /** 每 2~3 段题目后出现一次关底大门，放在题目段结束后多远。 */
 const GATE_AFTER = 70;
-/** 题目段里每排泡泡的间距（米）。 */
-const BUBBLE_ROW = 16;
+/**
+ * 题目段里泡泡的节奏（秒，按巡航速度换算成米，跑得越快间距越长）：
+ * 规则出现后先留 BUBBLE_LEAD 秒读题，之后每 BUBBLE_GAP 秒一排，
+ * 让孩子有时间看清三个答案、想一想、再横移过去。
+ */
+const BUBBLE_LEAD = 3.5;
+const BUBBLE_GAP = 2.8;
+/** 最后一排离题目段结束至少多远（米）。 */
+const BUBBLE_TAIL = 4;
 
 const between = (rand: Rand, a: number, b: number) => a + rand() * (b - a);
 
@@ -112,7 +119,11 @@ export function buildCourse(rand: Rand, o: CourseOptions): Course {
   // ---------- 3. 题目段的答案泡泡 ----------
   for (const seg of segments) {
     const count = LANES;
-    for (let rs = seg.start + 10; rs < seg.end - 4; rs += BUBBLE_ROW) {
+    for (
+      let rs = distanceAfter(o, seg.start, BUBBLE_LEAD);
+      rs < seg.end - BUBBLE_TAIL;
+      rs = distanceAfter(o, rs, BUBBLE_GAP)
+    ) {
       // 每排至少一个对的，一般一对两错或两对一错。
       const goodCount = 1 + (rand() < 0.4 ? 1 : 0);
       const slots = Array.from({ length: count }, (_, i) => i < goodCount);

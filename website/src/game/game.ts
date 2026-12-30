@@ -67,10 +67,6 @@ export class Game {
     return pick;
   }
 
-  get playerX(): number {
-    return this.run?.x ?? 0;
-  }
-
   showMenu(): void {
     this.flow.toMenu();
     this.input.enabled = false;

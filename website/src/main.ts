@@ -90,6 +90,7 @@ async function start(): Promise<void> {
     again: () => game.restart(),
     modes: () => game.showMenu(),
     pause: () => game.pause(),
+    stick: (x) => input.setStick(x),
     toggleVoice: () => {
       saved.voice = !saved.voice;
       persist();
@@ -98,7 +99,8 @@ async function start(): Promise<void> {
   });
   ui.setVoice(saved.voice);
 
-  const touch = matchMedia("(pointer: coarse)").matches;
+  // ?touch=1 在电脑上也显示触屏摇杆和跳跃按钮，方便调试。
+  const touch = params.get("touch") === "1" || matchMedia("(pointer: coarse)").matches;
   game = new Game(
     world,
     hud,
@@ -109,7 +111,6 @@ async function start(): Promise<void> {
     touch,
   );
   input.onPause = () => game.togglePause();
-  input.getX = () => game.playerX;
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) game.pause();
   });

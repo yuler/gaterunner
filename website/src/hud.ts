@@ -22,11 +22,14 @@ export interface DebugInfo {
 /** DOM HUD：题目固定在屏幕上方，不受镜头影响；调试面板按 ` 键开关。 */
 export class Hud {
   private readonly question = el("question");
-  private readonly score = el("score");
+  private readonly stars = el("sStars");
+  private readonly score = el("sScore");
+  private readonly combo = el("sCombo");
   private readonly hint = el("hint");
   private readonly debug = el("debug");
   private readonly progress = el("progressFill");
-  private readonly powers = el("powers");
+  private readonly magnet = el("pMagnet");
+  private readonly shield = el("pShield");
   private readonly segBar = el("segFill");
   private lastDebug = 0;
   private hintT = 0;
@@ -56,14 +59,15 @@ export class Hud {
     if (left !== null) this.segBar.style.transform = `scaleX(${left.toFixed(3)})`;
   }
 
-  /** ⭐ 星星数 · 分数 · 连击。只在变化时写 DOM。 */
+  /** 星星数、分数、连击（≥5 才显示）。只在变化时写 DOM。 */
   setScore(stars: number, score: number, combo: number): void {
-    const parts = [`⭐ ${stars}`, `${score} 分`];
-    if (combo >= 5) parts.push(`连击 ${combo}`);
-    const text = parts.join(" · ");
-    if (text === this.lastScore) return;
-    this.lastScore = text;
-    this.score.textContent = text;
+    const key = `${stars}|${score}|${combo >= 5 ? combo : 0}`;
+    if (key === this.lastScore) return;
+    this.lastScore = key;
+    this.stars.textContent = String(stars);
+    this.score.textContent = String(score);
+    this.combo.hidden = combo < 5;
+    (this.combo.lastElementChild as HTMLElement).textContent = String(combo);
   }
 
   /** 到终点的进度（0..1）。 */
@@ -72,13 +76,12 @@ export class Hud {
   }
 
   setPowers(magnetLeft: number, shield: boolean): void {
-    const parts: string[] = [];
-    if (magnetLeft > 0) parts.push(`🧲 ${Math.ceil(magnetLeft)}`);
-    if (shield) parts.push("🛡️");
-    const text = parts.join("  ");
-    if (text === this.lastPowers) return;
-    this.lastPowers = text;
-    this.powers.textContent = text;
+    const key = `${Math.ceil(magnetLeft)}|${shield}`;
+    if (key === this.lastPowers) return;
+    this.lastPowers = key;
+    this.magnet.hidden = magnetLeft <= 0;
+    (this.magnet.lastElementChild as HTMLElement).textContent = String(Math.ceil(magnetLeft));
+    this.shield.hidden = !shield;
   }
 
   /** 答错后在题目下方提示正确答案，持续 seconds 秒。 */

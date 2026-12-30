@@ -45,20 +45,44 @@ async function publicFile(pathname: string): Promise<Response | null> {
   return (await file.exists()) ? new Response(file) : null;
 }
 
-const server = Bun.serve({
-  port: PORT,
-  // 监听所有网卡，方便同一 Wi-Fi 下用手机/平板真机测试。
-  hostname: HOST,
-  development: { hmr: true, console: true },
-  routes: {
-    "/": index,
-    "/api/*": proxy,
-  },
-  async fetch(req) {
-    const res = await publicFile(new URL(req.url).pathname);
-    return res ?? new Response("not found", { status: 404 });
-  },
-});
+function isAddrInUse(err: unknown): boolean {
+  return typeof err === "object" && err !== null && "code" in err && err.code === "EADDRINUSE";
+}
+
+const MAX_PORT_TRIES = 20;
+
+function startServer(preferredPort: number) {
+  const serve = (port: number) =>
+    Bun.serve({
+      port,
+      // 监听所有网卡，方便同一 Wi-Fi 下用手机/平板真机测试。
+      hostname: HOST,
+      development: { hmr: true, console: true },
+      routes: {
+        "/": index,
+        "/api/*": proxy,
+      },
+      async fetch(req) {
+        const res = await publicFile(new URL(req.url).pathname);
+        return res ?? new Response("not found", { status: 404 });
+      },
+    });
+
+  if (preferredPort === 0) return serve(0);
+
+  for (let i = 0; i < MAX_PORT_TRIES; i++) {
+    const port = preferredPort + i;
+    if (port > 65535) break;
+    try {
+      return serve(port);
+    } catch (err) {
+      if (!isAddrInUse(err)) throw err;
+    }
+  }
+  return serve(0);
+}
+
+const server = startServer(PORT);
 
 /** 本机的局域网 IPv4 地址。 */
 function lanAddresses(): string[] {
@@ -71,6 +95,9 @@ function lanAddresses(): string[] {
   return out;
 }
 
+if (PORT !== 0 && server.port !== PORT) {
+  console.log(`port ${PORT} 已被占用，自动切换至 ${server.port}`);
+}
 console.log(`website dev: http://localhost:${server.port}/  (api → ${API_ORIGIN})`);
 if (HOST === "0.0.0.0") {
   for (const ip of lanAddresses()) console.log(`  局域网: http://${ip}:${server.port}/`);

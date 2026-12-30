@@ -11,6 +11,15 @@
     <meta name="theme-color" content="#1a1840" />
     <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
     <style>
+      :root {
+        /* 卡通配色：紫色描边 + 糖果色按钮。 */
+        --ink: #4b3a8c;
+        --ink-soft: #7a6ab0;
+        --line: #8a6cff;
+        --line-dark: #5a3fc8;
+        --paper: #fffdf7;
+        --lilac: #d9ceff;
+      }
       html,
       body {
         margin: 0;
@@ -31,62 +40,16 @@
         height: 100%;
         display: block;
       }
-      #question {
-        position: fixed;
-        top: max(16px, env(safe-area-inset-top));
-        left: 12px;
-        right: 12px;
-        text-align: center;
-        font-size: min(44px, 8vw);
-        font-weight: 700;
-        letter-spacing: 0.04em;
-        text-shadow: 0 2px 0 #2a1d5c, 0 0 18px rgba(120, 140, 255, 0.6);
-        pointer-events: none;
-      }
-      #question.pop {
-        animation: pop 0.28s ease-out;
-      }
-      @keyframes pop {
-        from {
-          transform: scale(1.25);
-          opacity: 0.2;
-        }
-      }
-      #score {
-        position: fixed;
-        top: calc(max(16px, env(safe-area-inset-top)) + min(56px, 11vw));
-        left: 0;
-        right: 0;
-        text-align: center;
-        font-size: 22px;
-        opacity: 0.85;
-        pointer-events: none;
-      }
-      #debug {
-        position: fixed;
-        left: max(8px, env(safe-area-inset-left));
-        top: calc(max(12px, env(safe-area-inset-top)) + 56px);
-        margin: 0;
-        padding: 6px 8px;
-        font: 11px/1.4 ui-monospace, monospace;
-        background: rgba(0, 0, 0, 0.45);
-        border-radius: 6px;
-        white-space: pre-wrap;
-        max-width: min(320px, calc(100vw - 32px));
-        pointer-events: none;
-      }
-      .screen {
-        position: fixed;
-        inset: 0;
-        display: grid;
-        place-items: center;
-        text-align: center;
-        padding: 24px;
-        font-size: 20px;
-        background: #1a1840;
-      }
-      .screen[hidden] {
-        display: none;
+      .ic {
+        width: 1.2em;
+        height: 1.2em;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        vertical-align: -0.2em;
       }
       button {
         font: inherit;
@@ -94,30 +57,125 @@
         cursor: pointer;
         -webkit-tap-highlight-color: transparent;
       }
-      .chip {
+      button:focus-visible {
+        outline: 3px dashed #ffb84d;
+        outline-offset: 4px;
+      }
+
+      /* ---------- 顶部 HUD ---------- */
+      #top {
         position: fixed;
-        top: max(12px, env(safe-area-inset-top));
-        padding: 8px 12px;
-        border: 2px solid rgba(255, 255, 255, 0.55);
-        border-radius: 14px;
-        background: rgba(30, 24, 80, 0.45);
-        font-size: 15px;
+        top: calc(max(6px, env(safe-area-inset-top)) + 16px);
+        left: 12px;
+        right: 12px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        pointer-events: none;
       }
-      #pauseBtn {
-        left: max(12px, env(safe-area-inset-left));
+      #score {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        justify-content: center;
       }
-      #view {
-        right: max(12px, env(safe-area-inset-right));
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 12px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.92);
+        color: var(--line-dark);
+        font-size: 17px;
+        font-weight: 800;
+        box-shadow: 0 3px 0 rgba(90, 63, 200, 0.45);
+      }
+      .pill[hidden] {
+        display: none;
+      }
+      .pill .star {
+        color: #ffb400;
+      }
+      .pill.combo {
+        background: linear-gradient(180deg, #ffc35c, #ff8a3c);
+        color: #fff;
+        box-shadow: 0 3px 0 #c95f1a;
+        text-shadow: 0 1px 0 #c95f1a;
+      }
+      #question {
+        max-width: 100%;
+        padding: 6px 22px;
+        border: 4px solid var(--line);
+        border-radius: 22px;
+        background: #fff;
+        color: var(--line-dark);
+        font-size: min(34px, 6.6vw);
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        text-align: center;
+        box-shadow: 0 5px 0 var(--line-dark), 0 10px 20px rgba(30, 20, 80, 0.25);
+      }
+      #question:empty {
+        display: none;
+      }
+      #question[data-kind="rule"] {
+        border-color: #ffb84d;
+        background: #fff6c4;
+        color: #8a4b00;
+        box-shadow: 0 5px 0 #d0861c, 0 10px 20px rgba(30, 20, 80, 0.25);
+      }
+      #question[data-kind="gate"] {
+        border-color: #ff6fae;
+        color: #c63f7f;
+        box-shadow: 0 5px 0 #c63f7f, 0 10px 20px rgba(30, 20, 80, 0.25);
+      }
+      #question.pop {
+        animation: pop 0.32s cubic-bezier(0.3, 1.6, 0.5, 1);
+      }
+      @keyframes pop {
+        from {
+          transform: scale(0.6);
+          opacity: 0.2;
+        }
+      }
+      #seg {
+        width: min(50vw, 280px);
+        height: 10px;
+        border: 2px solid #fff;
+        border-radius: 7px;
+        background: rgba(255, 255, 255, 0.35);
+        overflow: hidden;
+      }
+      #seg[hidden] {
+        display: none;
+      }
+      #hint {
+        padding: 4px 16px;
+        border: 3px solid #fff;
+        border-radius: 999px;
+        background: #3cc46a;
+        color: #fff;
+        font-size: min(22px, 5vw);
+        font-weight: 800;
+        box-shadow: 0 4px 0 #23894a;
+        opacity: 0;
+        transition: opacity 0.2s;
+      }
+      #hint:empty {
+        display: none;
       }
       #progress {
         position: fixed;
         top: max(6px, env(safe-area-inset-top));
         left: 50%;
         width: min(46vw, 360px);
-        height: 6px;
+        height: 10px;
         transform: translateX(-50%);
-        border-radius: 3px;
-        background: rgba(255, 255, 255, 0.25);
+        border: 2px solid #fff;
+        border-radius: 7px;
+        background: rgba(255, 255, 255, 0.3);
         overflow: hidden;
         pointer-events: none;
       }
@@ -129,76 +187,161 @@
         transform: scaleX(0);
         background: linear-gradient(90deg, #ff9ec7, #ffe07a, #8fe3b0, #7ab8ff, #b59cff);
       }
-      #question[data-kind="rule"] {
-        color: #fff6b0;
-      }
-      #seg {
-        position: fixed;
-        top: calc(max(16px, env(safe-area-inset-top)) + min(54px, 10vw));
-        left: 50%;
-        width: min(50vw, 280px);
-        height: 8px;
-        transform: translateX(-50%);
-        border-radius: 4px;
-        background: rgba(255, 255, 255, 0.25);
-        overflow: hidden;
-        pointer-events: none;
-      }
-      #seg[hidden] {
-        display: none;
-      }
       #segFill {
         transform: scaleX(1);
-        background: #fff6b0;
+        background: linear-gradient(90deg, #ffb84d, #ffe07a);
+      }
+      #debug {
+        position: fixed;
+        left: max(8px, env(safe-area-inset-left));
+        top: calc(max(12px, env(safe-area-inset-top)) + 60px);
+        margin: 0;
+        padding: 6px 8px;
+        font: 11px/1.4 ui-monospace, monospace;
+        background: rgba(0, 0, 0, 0.45);
+        border-radius: 6px;
+        white-space: pre-wrap;
+        max-width: min(320px, calc(100vw - 32px));
+        pointer-events: none;
+      }
+      .chip {
+        position: fixed;
+        top: max(12px, env(safe-area-inset-top));
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 14px 7px 10px;
+        border: 3px solid #fff;
+        border-radius: 999px;
+        background: linear-gradient(180deg, #b9a2ff, var(--line));
+        box-shadow: 0 4px 0 var(--line-dark);
+        font-size: 15px;
+        font-weight: 800;
+        text-shadow: 0 1px 0 var(--line-dark);
+        transition: transform 0.08s, box-shadow 0.08s;
+      }
+      .chip:active {
+        transform: translateY(3px);
+        box-shadow: 0 1px 0 var(--line-dark);
+      }
+      .chip .ic {
+        width: 20px;
+        height: 20px;
+      }
+      #pauseBtn {
+        left: max(12px, env(safe-area-inset-left));
+      }
+      #view {
+        right: max(12px, env(safe-area-inset-right));
       }
       #powers {
         position: fixed;
         right: max(14px, env(safe-area-inset-right));
-        top: calc(max(12px, env(safe-area-inset-top)) + 52px);
-        font-size: 26px;
+        top: calc(max(12px, env(safe-area-inset-top)) + 56px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 6px;
         pointer-events: none;
       }
-      #jumpBtn {
+      .ic.magnet {
+        color: #e0457b;
+      }
+      .ic.shield {
+        color: #2c9cff;
+      }
+
+      /* ---------- 触屏操作：左摇杆、右跳跃、幼儿大箭头 ---------- */
+      #stickZone {
         position: fixed;
-        right: max(16px, env(safe-area-inset-right));
-        bottom: max(20px, env(safe-area-inset-bottom));
-        width: 92px;
-        height: 92px;
-        border-radius: 50%;
-        border: 4px solid rgba(255, 255, 255, 0.8);
-        background: rgba(60, 50, 140, 0.45);
-        font-size: 28px;
-        font-weight: 800;
+        left: 0;
+        bottom: 0;
+        width: 50vw;
+        height: 62vh;
         touch-action: none;
       }
+      #stickZone[hidden],
       #jumpBtn[hidden] {
         display: none;
       }
-      #hint {
+      #stickBase {
         position: fixed;
-        top: calc(max(16px, env(safe-area-inset-top)) + min(90px, 18vw));
-        left: 0;
-        right: 0;
-        text-align: center;
-        font-size: min(28px, 6vw);
-        font-weight: 700;
-        color: #b8ffd0;
-        text-shadow: 0 2px 0 #1b4d2e;
+        left: max(28px, calc(env(safe-area-inset-left) + 16px));
+        bottom: max(28px, calc(env(safe-area-inset-bottom) + 16px));
+        width: 136px;
+        height: 136px;
+        border: 4px solid rgba(255, 255, 255, 0.85);
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(138, 108, 255, 0.15) 40%, rgba(90, 63, 200, 0.45));
+        box-shadow: 0 5px 0 rgba(60, 40, 150, 0.45);
+        opacity: 0.6;
+        transition: opacity 0.15s;
         pointer-events: none;
-        transition: opacity 0.2s;
       }
-      #countdown {
+      #stickBase.active {
+        opacity: 1;
+      }
+      .stick-ar {
+        position: absolute;
+        top: 50%;
+        width: 26px;
+        height: 26px;
+        margin-top: -13px;
+        color: rgba(255, 255, 255, 0.9);
+        stroke-width: 3.4;
+      }
+      .stick-ar.l {
+        left: 6px;
+      }
+      .stick-ar.r {
+        right: 6px;
+      }
+      #stickKnob {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 62px;
+        height: 62px;
+        margin: -31px 0 0 -31px;
+        border: 4px solid #fff;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #fff 0 18%, #c9b8ff 60%, var(--line));
+        box-shadow: 0 5px 0 var(--line-dark), 0 8px 16px rgba(20, 10, 60, 0.35);
+      }
+      #stickBase:not(.active) #stickKnob {
+        transition: transform 0.14s cubic-bezier(0.3, 1.6, 0.5, 1);
+      }
+      .round {
+        border: 4px solid #fff;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 28%, #ffe7a8 0 12%, #ffb84d 45%, #ff8a3c);
+        box-shadow: 0 6px 0 #c95f1a, 0 10px 18px rgba(20, 10, 60, 0.35);
+        text-shadow: 0 2px 0 #c95f1a;
+        touch-action: none;
+      }
+      .round:active {
+        transform: translateY(4px);
+        box-shadow: 0 2px 0 #c95f1a, 0 4px 10px rgba(20, 10, 60, 0.35);
+      }
+      #jumpBtn {
         position: fixed;
-        inset: 0;
-        display: grid;
-        place-items: center;
-        font-size: min(160px, 36vw);
+        right: max(24px, calc(env(safe-area-inset-right) + 16px));
+        bottom: max(32px, calc(env(safe-area-inset-bottom) + 20px));
+        width: 108px;
+        height: 108px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0;
+        font-size: 20px;
         font-weight: 800;
-        text-shadow: 0 6px 0 #2a1d5c, 0 0 40px rgba(140, 160, 255, 0.8);
-        pointer-events: none;
       }
-      #countdown.pop {
-        animation: pop 0.5s ease-out;
+      .jump-ic {
+        width: 44px;
+        height: 44px;
+        stroke-width: 3.2;
+        filter: drop-shadow(0 2px 0 #c95f1a);
       }
       #arrows {
         position: fixed;
@@ -212,13 +355,52 @@
       }
       #arrows button {
         pointer-events: auto;
+        display: grid;
+        place-items: center;
         width: min(30vw, 130px);
         height: min(30vw, 130px);
-        border-radius: 50%;
-        border: 4px solid rgba(255, 255, 255, 0.8);
-        background: rgba(60, 50, 140, 0.45);
-        font-size: min(16vw, 64px);
-        line-height: 1;
+        background: radial-gradient(circle at 35% 28%, #ffd6ea 0 12%, #ff9ec7 45%, #ff6fae);
+        box-shadow: 0 6px 0 #c63f7f, 0 10px 18px rgba(20, 10, 60, 0.35);
+      }
+      #arrows button:active {
+        box-shadow: 0 2px 0 #c63f7f, 0 4px 10px rgba(20, 10, 60, 0.35);
+      }
+      .arrow-ic {
+        width: 56%;
+        height: 56%;
+        stroke-width: 3.6;
+        filter: drop-shadow(0 3px 0 #c63f7f);
+      }
+      #countdown {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        font-size: min(160px, 36vw);
+        font-weight: 900;
+        color: #fff6c4;
+        -webkit-text-stroke: 6px var(--line-dark);
+        paint-order: stroke fill;
+        text-shadow: 0 10px 0 var(--line-dark), 0 0 40px rgba(140, 160, 255, 0.8);
+        pointer-events: none;
+      }
+      #countdown.pop {
+        animation: pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1);
+      }
+
+      /* ---------- 菜单、暂停、结算卡片 ---------- */
+      .screen {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        text-align: center;
+        padding: 24px;
+        font-size: 20px;
+        background: #1a1840;
+      }
+      .screen[hidden] {
+        display: none;
       }
       .overlay {
         position: fixed;
@@ -226,7 +408,7 @@
         display: grid;
         place-items: center;
         padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
-        background: rgba(20, 16, 56, 0.55);
+        background: rgba(40, 28, 110, 0.5);
         overflow-y: auto;
       }
       .overlay[hidden],
@@ -235,50 +417,166 @@
         display: none;
       }
       .card {
+        position: relative;
+        box-sizing: border-box;
         width: min(440px, 100%);
-        padding: 24px 20px;
-        border-radius: 24px;
-        background: rgba(34, 28, 90, 0.82);
-        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+        margin-top: 36px;
+        padding: 46px 22px 22px;
+        border: 5px solid #fff;
+        border-radius: 32px;
+        background-color: var(--paper);
+        background-image: radial-gradient(#efe8ff 1.6px, transparent 1.8px);
+        background-size: 18px 18px;
+        color: var(--ink);
+        box-shadow:
+          0 0 0 4px var(--line),
+          0 10px 0 4px var(--line-dark),
+          0 24px 40px rgba(20, 10, 60, 0.45);
         text-align: center;
+      }
+      .overlay:not([hidden]) .card {
+        animation: cardIn 0.38s cubic-bezier(0.3, 1.5, 0.5, 1);
+      }
+      @keyframes cardIn {
+        from {
+          transform: scale(0.75) translateY(20px);
+          opacity: 0;
+        }
+      }
+      .badge {
+        position: absolute;
+        top: -38px;
+        left: 50%;
+        display: grid;
+        place-items: center;
+        width: 70px;
+        height: 70px;
+        margin-left: -35px;
+        border: 4px solid #fff;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 28%, #fff3c4 0 14%, #ffd36b 50%, #ffb84d);
+        box-shadow: 0 0 0 4px var(--line), 0 6px 0 4px var(--line-dark);
+        color: #fff;
+        animation: bob 2.4s ease-in-out infinite;
+      }
+      .badge .ic {
+        width: 36px;
+        height: 36px;
+        stroke-width: 2.8;
+        filter: drop-shadow(0 2px 0 #c97a10);
+      }
+      @keyframes bob {
+        50% {
+          transform: translateY(-4px) rotate(-4deg);
+        }
       }
       .card h1 {
         margin: 0 0 4px;
-        font-size: 40px;
+        font-size: 42px;
+        font-weight: 900;
         letter-spacing: 0.08em;
+        color: var(--line);
+        text-shadow: 0 3px 0 var(--lilac);
       }
       .card h2 {
-        margin: 0 0 16px;
-        font-size: 26px;
+        margin: 0 0 14px;
+        font-size: 30px;
+        font-weight: 900;
+        color: var(--line-dark);
+        text-shadow: 0 3px 0 var(--lilac);
       }
       .card p {
         margin: 6px 0;
       }
       .sub {
-        opacity: 0.75;
+        color: var(--ink-soft);
         font-size: 15px;
       }
       .big {
-        display: block;
+        --c1: #8fd0ff;
+        --c2: #4c8dff;
+        --c3: #2c5fc4;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
         width: 100%;
-        margin: 12px 0 0;
-        padding: 16px;
-        border: 0;
-        border-radius: 18px;
-        background: linear-gradient(180deg, #7c8cff, #5a4fd6);
+        margin: 14px 0 0;
+        padding: 14px 18px;
+        border: 3px solid #fff;
+        border-radius: 22px;
+        background: linear-gradient(180deg, var(--c1), var(--c2));
+        box-shadow:
+          0 6px 0 var(--c3),
+          0 10px 16px rgba(60, 30, 120, 0.25),
+          inset 0 3px 0 rgba(255, 255, 255, 0.45);
         font-size: 22px;
-        font-weight: 700;
-        box-shadow: 0 4px 0 #3a2f9a;
+        font-weight: 800;
+        text-shadow: 0 2px 0 var(--c3);
+        transition: transform 0.08s, box-shadow 0.08s;
+      }
+      .big:active {
+        transform: translateY(4px);
+        box-shadow:
+          0 2px 0 var(--c3),
+          0 4px 8px rgba(60, 30, 120, 0.25),
+          inset 0 3px 0 rgba(255, 255, 255, 0.45);
+      }
+      .big > .ic {
+        width: 28px;
+        height: 28px;
+        filter: drop-shadow(0 2px 0 var(--c3));
+      }
+      .big.green {
+        --c1: #9cee8f;
+        --c2: #3cc46a;
+        --c3: #23894a;
+      }
+      .big.orange {
+        --c1: #ffd36b;
+        --c2: #ff9a3c;
+        --c3: #c95f1a;
       }
       .big.kid {
-        background: linear-gradient(180deg, #ff9ec7, #e0609a);
-        box-shadow: 0 4px 0 #a33a6a;
+        --c1: #ffb3d6;
+        --c2: #ff6fae;
+        --c3: #c63f7f;
+      }
+      .big.purple {
+        --c1: #c4b2ff;
+        --c2: var(--line);
+        --c3: var(--line-dark);
+      }
+      /* 主菜单的模式按钮：左边图标，右边标题和说明。 */
+      .big.mode {
+        justify-content: flex-start;
+        text-align: left;
+        padding: 12px 16px;
+      }
+      .big.mode > .ic {
+        width: 44px;
+        height: 44px;
       }
       .big small {
         display: block;
-        font-size: 14px;
-        font-weight: 400;
-        opacity: 0.85;
+        font-size: 13px;
+        font-weight: 500;
+        opacity: 0.95;
+        text-shadow: none;
+      }
+      /* 科目按钮左侧的字母徽章。 */
+      .glyph {
+        display: grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.95);
+        color: var(--c2);
+        font-size: 22px;
+        font-weight: 900;
+        text-shadow: none;
+        box-shadow: 0 3px 0 var(--c3);
       }
       .big:disabled {
         opacity: 0.45;
@@ -291,22 +589,52 @@
         flex: 1;
       }
       .ghost {
-        margin-top: 14px;
-        padding: 8px 14px;
-        border: 2px solid rgba(255, 255, 255, 0.5);
-        border-radius: 12px;
-        background: transparent;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 16px;
+        padding: 9px 18px;
+        border: 3px solid var(--lilac);
+        border-radius: 16px;
+        background: #fff;
+        color: var(--line);
         font-size: 16px;
+        font-weight: 800;
+        box-shadow: 0 4px 0 var(--lilac);
+        transition: transform 0.08s, box-shadow 0.08s;
+      }
+      .ghost:active {
+        transform: translateY(3px);
+        box-shadow: 0 1px 0 var(--lilac);
+      }
+      .ghost:disabled {
+        opacity: 0.55;
       }
       #stars {
-        font-size: 48px;
+        font-size: 52px;
         letter-spacing: 0.1em;
-        color: #ffd84d;
-        text-shadow: 0 3px 0 #9a6a00;
+        color: #ffb400;
+        text-shadow: 0 4px 0 #d0861c;
+      }
+      #resultScore {
+        font-size: 26px;
+        font-weight: 900;
+        color: var(--line-dark);
+      }
+      #resultScore .ic {
+        color: #ffb400;
       }
       #record {
-        color: #ffd84d;
-        font-weight: 700;
+        display: inline-block;
+        padding: 4px 14px;
+        border-radius: 999px;
+        background: #ff6a8a;
+        color: #fff;
+        font-weight: 800;
+        box-shadow: 0 3px 0 #c63f5f;
+      }
+      #record[hidden] {
+        display: none;
       }
       #review {
         margin: 12px 0 0;
@@ -319,79 +647,228 @@
       #review li {
         margin: 6px 0;
         padding: 8px 12px;
-        border-radius: 12px;
-        background: rgba(255, 255, 255, 0.08);
+        border: 2px solid #ece4ff;
+        border-radius: 14px;
+        background: #f6f2ff;
         font-size: 16px;
       }
       #review b {
-        color: #b8ffd0;
+        color: #1f9d5a;
       }
       #review s {
-        color: #ffb0a8;
+        color: #e0457b;
+      }
+      kbd {
+        display: inline-block;
+        min-width: 1.2em;
+        padding: 0 5px;
+        border: 2px solid var(--lilac);
+        border-bottom-width: 3px;
+        border-radius: 6px;
+        background: #fff;
+        color: var(--line-dark);
+        font: 700 12px/1.5 ui-monospace, monospace;
       }
     </style>
   </head>
   <body>
+    <!-- SVG 图标库：<svg class="ic" aria-hidden="true"><use href="#i-xxx" /></svg> -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="i-pause" viewBox="0 0 24 24">
+        <rect x="5" y="4" width="5" height="16" rx="2" fill="currentColor" stroke="none" />
+        <rect x="14" y="4" width="5" height="16" rx="2" fill="currentColor" stroke="none" />
+      </symbol>
+      <symbol id="i-play" viewBox="0 0 24 24">
+        <path d="M7 5.2v13.6a1.4 1.4 0 0 0 2.1 1.2l10.6-6.8a1.4 1.4 0 0 0 0-2.4L9.1 4A1.4 1.4 0 0 0 7 5.2z" fill="currentColor" stroke="none" />
+      </symbol>
+      <symbol id="i-restart" viewBox="0 0 24 24">
+        <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" />
+        <path d="M4.5 4v4.5H9" />
+      </symbol>
+      <symbol id="i-home" viewBox="0 0 24 24">
+        <path d="M3 11 12 3.5 21 11" />
+        <path d="M5.5 9.5V20h13V9.5" />
+        <path d="M10 20v-5h4v5" />
+      </symbol>
+      <symbol id="i-camera" viewBox="0 0 24 24">
+        <rect x="2.5" y="6.5" width="13" height="11" rx="2.5" />
+        <path d="M15.5 10.5 21.5 7v10l-6-3.5z" />
+      </symbol>
+      <symbol id="i-sound-on" viewBox="0 0 24 24">
+        <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />
+        <path d="M15.5 9a4 4 0 0 1 0 6" />
+        <path d="M18 6.5a7.5 7.5 0 0 1 0 11" />
+      </symbol>
+      <symbol id="i-sound-off" viewBox="0 0 24 24">
+        <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />
+        <path d="m16 9.5 5 5M21 9.5l-5 5" />
+      </symbol>
+      <symbol id="i-star" viewBox="0 0 24 24">
+        <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" fill="currentColor" stroke-width="1.8" />
+      </symbol>
+      <symbol id="i-trophy" viewBox="0 0 24 24">
+        <path d="M7 4h10v5a5 5 0 0 1-10 0z" />
+        <path d="M7 6H4v1.5A3.5 3.5 0 0 0 7.5 11" />
+        <path d="M17 6h3v1.5a3.5 3.5 0 0 1-3.5 3.5" />
+        <path d="M12 14v3.5M8 20.5h8" />
+      </symbol>
+      <symbol id="i-back" viewBox="0 0 24 24">
+        <path d="M15 5l-7 7 7 7" />
+      </symbol>
+      <symbol id="i-next" viewBox="0 0 24 24">
+        <path d="M9 5l7 7-7 7" />
+      </symbol>
+      <symbol id="i-jump" viewBox="0 0 24 24">
+        <path d="M12 19V6" />
+        <path d="M6.5 11 12 5.5l5.5 5.5" />
+      </symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24">
+        <rect x="4" y="4" width="7" height="7" rx="2" />
+        <rect x="13" y="4" width="7" height="7" rx="2" />
+        <rect x="4" y="13" width="7" height="7" rx="2" />
+        <rect x="13" y="13" width="7" height="7" rx="2" />
+      </symbol>
+      <symbol id="i-magnet" viewBox="0 0 24 24">
+        <path d="M6 4v8a6 6 0 0 0 12 0V4" />
+        <path d="M6 8h3.5M14.5 8H18" />
+      </symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24">
+        <path d="M12 3l7.5 3v5.5c0 4.5-3.2 8-7.5 9.5-4.3-1.5-7.5-5-7.5-9.5V6z" fill="currentColor" fill-opacity="0.25" />
+      </symbol>
+      <symbol id="i-flame" viewBox="0 0 24 24">
+        <path d="M12 21c-3.9 0-7-2.6-7-6.6 0-3.6 2.6-5.6 3.6-8.9 2.4 1.5 3 3.7 3 5.3 1-.8 1.6-2.1 1.7-3.6 2.6 1.9 5.7 4.6 5.7 7.2 0 4-3.1 6.6-7 6.6z" fill="currentColor" stroke="none" />
+      </symbol>
+      <symbol id="i-book" viewBox="0 0 24 24">
+        <path d="M12 6.5C10 5 7 4.5 3.5 5v13.5c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z" />
+        <path d="M12 6.5V20" />
+      </symbol>
+      <symbol id="i-cloud" viewBox="0 0 24 24">
+        <path d="M7 19h10.5a4.5 4.5 0 0 0 .6-9 6 6 0 0 0-11.6 1.3A3.9 3.9 0 0 0 7 19z" fill="currentColor" fill-opacity="0.35" />
+      </symbol>
+      <symbol id="i-balloon" viewBox="0 0 24 24">
+        <path d="M12 3a6 6 0 0 1 6 6.2c0 3.8-3.2 7-6 7.8-2.8-.8-6-4-6-7.8A6 6 0 0 1 12 3z" fill="currentColor" fill-opacity="0.3" />
+        <path d="M12 17c0 2 1.6 2.2 1 4.5" />
+      </symbol>
+      <symbol id="i-rocket" viewBox="0 0 24 24">
+        <path d="M12 2.5c3.5 2.5 5 6.5 4.5 11.5h-9C7 9 8.5 5 12 2.5z" fill="currentColor" fill-opacity="0.3" />
+        <circle cx="12" cy="9" r="1.6" />
+        <path d="M7.5 14 5 17.5l2.8.2M16.5 14l2.5 3.5-2.8.2M10.2 17.5 12 21l1.8-3.5" />
+      </symbol>
+    </svg>
+
     <canvas id="game"></canvas>
     <div id="hud" hidden>
       <div id="progress"><div id="progressFill"></div></div>
-      <div id="question"></div>
-      <div id="seg" hidden><div id="segFill"></div></div>
-      <div id="score"></div>
-      <div id="hint"></div>
-      <div id="powers"></div>
-      <button id="jumpBtn" type="button" aria-label="跳">跳</button>
-      <button id="pauseBtn" class="chip" type="button" aria-label="暂停">❚❚ 暂停</button>
+      <div id="top">
+        <div id="score">
+          <span class="pill"><svg class="ic star" aria-hidden="true"><use href="#i-star" /></svg><span id="sStars">0</span></span>
+          <span class="pill"><span id="sScore">0</span> 分</span>
+          <span id="sCombo" class="pill combo" hidden><svg class="ic" aria-hidden="true"><use href="#i-flame" /></svg>连击 <span></span></span>
+        </div>
+        <div id="question"></div>
+        <div id="seg" hidden><div id="segFill"></div></div>
+        <div id="hint"></div>
+      </div>
+      <div id="powers">
+        <span id="pMagnet" class="pill" hidden><svg class="ic magnet" aria-hidden="true"><use href="#i-magnet" /></svg><span></span></span>
+        <span id="pShield" class="pill" hidden><svg class="ic shield" aria-hidden="true"><use href="#i-shield" /></svg>护盾</span>
+      </div>
+      <div id="stickZone" hidden>
+        <div id="stickBase">
+          <svg class="ic stick-ar l" aria-hidden="true"><use href="#i-back" /></svg>
+          <svg class="ic stick-ar r" aria-hidden="true"><use href="#i-next" /></svg>
+          <div id="stickKnob"></div>
+        </div>
+      </div>
+      <button id="jumpBtn" class="round" type="button" aria-label="跳" hidden>
+        <svg class="ic jump-ic" aria-hidden="true"><use href="#i-jump" /></svg>跳
+      </button>
+      <button id="pauseBtn" class="chip" type="button" aria-label="暂停">
+        <svg class="ic" aria-hidden="true"><use href="#i-pause" /></svg>暂停
+      </button>
     </div>
-    <button id="view" class="chip" type="button">切换视角 C</button>
+    <button id="view" class="chip" type="button" title="切换视角（C）">
+      <svg class="ic" aria-hidden="true"><use href="#i-camera" /></svg>视角
+    </button>
     <div id="countdown" hidden></div>
     <div id="arrows" hidden>
-      <button id="leftBtn" type="button" aria-label="向左">◀</button>
-      <button id="rightBtn" type="button" aria-label="向右">▶</button>
+      <button id="leftBtn" class="round" type="button" aria-label="向左">
+        <svg class="ic arrow-ic" aria-hidden="true"><use href="#i-back" /></svg>
+      </button>
+      <button id="rightBtn" class="round" type="button" aria-label="向右">
+        <svg class="ic arrow-ic" aria-hidden="true"><use href="#i-next" /></svg>
+      </button>
     </div>
     <pre id="debug"></pre>
 
     <div id="menu" class="overlay" hidden>
       <div class="card">
+        <div class="badge"><svg class="ic" aria-hidden="true"><use href="#i-cloud" /></svg></div>
         <h1>云门冲刺</h1>
         <p class="sub">在云上奔跑，吃星星，跳过乌云！</p>
-        <button class="big kid" type="button" data-mode="kid">幼儿启蒙<small>3 条跑道 · 慢慢跑 · 认东西和字</small></button>
-        <button class="big" type="button" data-mode="g4">四年级闯关<small>宽云道 · 会跳 · 越跑越快 · 口算 / 语文 / 英语</small></button>
+        <button class="big kid mode" type="button" data-mode="kid">
+          <svg class="ic" aria-hidden="true"><use href="#i-balloon" /></svg>
+          <span>幼儿启蒙<small>3 条跑道 · 慢慢跑 · 认东西和字</small></span>
+        </button>
+        <button class="big mode" type="button" data-mode="g4">
+          <svg class="ic" aria-hidden="true"><use href="#i-rocket" /></svg>
+          <span>四年级闯关<small>宽云道 · 会跳 · 越跑越快 · 口算 / 语文 / 英语</small></span>
+        </button>
         <button id="voiceBtn" class="ghost" type="button"></button>
-        <p class="sub">电脑：A / D 或 ← → 左右，空格跳，C 换视角，Esc 暂停<br />手机：按住屏幕左右拖动，上滑或点“跳”</p>
+        <p class="sub">
+          电脑：<kbd>A</kbd> <kbd>D</kbd> 或 <kbd>←</kbd> <kbd>→</kbd> 左右，<kbd>空格</kbd> 跳，<kbd>C</kbd> 换视角，<kbd>Esc</kbd> 暂停<br />
+          手机：左下角摇杆左右，右下角按钮跳
+        </p>
       </div>
     </div>
 
     <div id="subjects" class="overlay" hidden>
       <div class="card">
+        <div class="badge"><svg class="ic" aria-hidden="true"><use href="#i-book" /></svg></div>
         <h2>选一个科目</h2>
         <div id="subjectList"></div>
-        <button class="ghost" type="button" data-action="back">返回</button>
+        <button class="ghost" type="button" data-action="back">
+          <svg class="ic" aria-hidden="true"><use href="#i-back" /></svg>返回
+        </button>
       </div>
     </div>
 
     <div id="pause" class="overlay" hidden>
       <div class="card">
-        <h2>暂停中</h2>
-        <button class="big" type="button" data-action="resume">继续</button>
-        <button class="big" type="button" data-action="restart">重新开始</button>
-        <button class="ghost" type="button" data-action="menu">回主菜单</button>
+        <div class="badge"><svg class="ic" aria-hidden="true"><use href="#i-pause" /></svg></div>
+        <h2>休息一下</h2>
+        <button class="big green" type="button" data-action="resume">
+          <svg class="ic" aria-hidden="true"><use href="#i-play" /></svg>继续
+        </button>
+        <button class="big orange" type="button" data-action="restart">
+          <svg class="ic" aria-hidden="true"><use href="#i-restart" /></svg>重新开始
+        </button>
+        <button class="ghost" type="button" data-action="menu">
+          <svg class="ic" aria-hidden="true"><use href="#i-home" /></svg>回主菜单
+        </button>
       </div>
     </div>
 
     <div id="results" class="overlay" hidden>
       <div class="card">
+        <div class="badge"><svg class="ic" aria-hidden="true"><use href="#i-trophy" /></svg></div>
         <h2 id="resultTitle">结算</h2>
         <div id="stars" hidden></div>
         <p id="resultScore"></p>
         <p id="resultStats" class="sub"></p>
-        <p id="record" hidden>🎉 新纪录！</p>
+        <p id="record" hidden>新纪录！</p>
         <ul id="review"></ul>
         <div class="row">
-          <button class="big" type="button" data-action="again">再来一局</button>
-          <button class="big" type="button" data-action="modes">换模式</button>
+          <button class="big green" type="button" data-action="again">
+            <svg class="ic" aria-hidden="true"><use href="#i-restart" /></svg>再来一局
+          </button>
+          <button class="big purple" type="button" data-action="modes">
+            <svg class="ic" aria-hidden="true"><use href="#i-grid" /></svg>换模式
+          </button>
         </div>
-        <button id="boardBtn" class="ghost" type="button" disabled>排行榜（即将上线）</button>
+        <button id="boardBtn" class="ghost" type="button" disabled>
+          <svg class="ic" aria-hidden="true"><use href="#i-trophy" /></svg>排行榜（即将上线）
+        </button>
       </div>
     </div>
     <div id="loader" class="screen">云门冲刺 · 加载中…</div>
