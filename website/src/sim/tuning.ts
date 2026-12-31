@@ -76,7 +76,19 @@ export const COMBO_STEP = 10;
 export const MAX_COMBO_MULT = 3;
 export const BUBBLE_POINTS = 20;
 export const GATE_POINTS = 100;
+/** 快答奖励：5 秒内答对额外加分和星星。 */
+export const GATE_FAST_LIMIT = 5;
+export const GATE_FAST_BONUS = 50;
+export const GATE_FAST_STARS = 5;
 export const GATE_BOOST_T = 3;
+/** 答错后的“乌云绊倒”减速时长（秒）。 */
+export const GATE_WRONG_STUMBLE_T = 1.5;
+/** 距大门多远时开始平滑减速、距大门多远时停住弹题。 */
+export const GATE_BRAKE_DIST = 18;
+export const GATE_TRIGGER_DIST = 5.5;
+/** 大门前后的无障碍安全区长度（米）。 */
+export const GATE_SAFE_BEFORE = 26;
+export const GATE_SAFE_AFTER = 28;
 
 // ---------- 道具 ----------
 export const MAGNET_T = 8;

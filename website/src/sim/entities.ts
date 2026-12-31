@@ -34,9 +34,10 @@ export interface Entity {
   label?: string;
   ok?: boolean;
   segment?: number;
-  /** 关底大门的题目、穿过的门（-1 未穿过）。 */
+  /** 关底大门的题目、选择的选项（-1 未作答）与结果。 */
   q?: Question;
   hit?: number;
+  gateResult?: "pass" | "wrong";
 }
 
 /** 实体在 s 方向上的起止范围。 */

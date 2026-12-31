@@ -669,6 +669,282 @@
         color: var(--line-dark);
         font: 700 12px/1.5 ui-monospace, monospace;
       }
+
+      /* ---------- 弹窗答题（云端问答大门） ---------- */
+      #quiz {
+        background: rgba(30, 20, 86, 0.38);
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+      }
+      .quiz-card {
+        width: min(520px, 100%);
+        margin-top: 46px;
+        padding: 56px 22px 22px;
+      }
+      .quiz-mascot {
+        position: absolute;
+        top: -54px;
+        left: 50%;
+        width: 96px;
+        height: 96px;
+        margin-left: -48px;
+        display: grid;
+        place-items: center;
+        border: 4px solid #fff;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 28%, #fff8dc 0 18%, #d7ccff 65%, #9d84ff);
+        box-shadow: 0 0 0 4px var(--line), 0 6px 0 4px var(--line-dark);
+        overflow: hidden;
+        animation: bob 2.2s ease-in-out infinite;
+      }
+      .quiz-mascot[data-mood="happy"] {
+        background: radial-gradient(circle at 35% 28%, #fff9d6 0 20%, #ffd86b 65%, #ff9d3c);
+      }
+      .quiz-mascot[data-mood="oops"] {
+        background: radial-gradient(circle at 35% 28%, #ffe4ec 0 20%, #c8b8e6 65%, #7e6aa8);
+      }
+      .quiz-mascot img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+      .quiz-mascot img[hidden],
+      .quiz-mascot svg[hidden] {
+        display: none;
+      }
+      .quiz-mascot svg {
+        width: 72px;
+        height: 72px;
+      }
+      .quiz-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+      .quiz-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 12px;
+        border-radius: 999px;
+        background: #efe8ff;
+        color: var(--line-dark);
+        font-size: 14px;
+        font-weight: 800;
+      }
+      .quiz-fast {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        font-weight: 800;
+        color: #c96f00;
+      }
+      .quiz-fast.expired {
+        color: var(--ink-soft);
+      }
+      .quiz-fast-ic {
+        width: 20px;
+        height: 20px;
+        flex: none;
+        object-fit: contain;
+      }
+      .quiz-fast-track {
+        flex: 1;
+        height: 10px;
+        border: 2px solid #ffe09a;
+        border-radius: 999px;
+        background: #fff6dc;
+        overflow: hidden;
+      }
+      #quizFastFill {
+        width: 100%;
+        height: 100%;
+        transform-origin: left;
+        transform: scaleX(1);
+        background: linear-gradient(90deg, #ff9a3c, #ffd36b);
+      }
+      .quiz-prompt-row {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        margin: 6px 0 16px;
+      }
+      #quizPrompt {
+        margin: 0;
+        font-size: min(32px, 6.8vw);
+        font-weight: 900;
+        line-height: 1.25;
+        color: var(--line-dark);
+        text-shadow: 0 2px 0 var(--lilac);
+      }
+      #quizSpeak {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 42px;
+        height: 42px;
+        padding: 0;
+        border: 3px solid var(--lilac);
+        border-radius: 50%;
+        background: #fff;
+        color: var(--line);
+        box-shadow: 0 3px 0 var(--lilac);
+      }
+      #quizSpeak[hidden] {
+        display: none;
+      }
+      #quizOptions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+      #quizOptions.cols-3 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      @media (max-width: 460px) {
+        #quizOptions.cols-3 {
+          grid-template-columns: 1fr;
+        }
+      }
+      .quiz-opt {
+        --c1: #9dd4ff;
+        --c2: #4c8dff;
+        --c3: #2c5fc4;
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 66px;
+        padding: 12px 14px;
+        border: 3px solid #fff;
+        border-radius: 20px;
+        background: linear-gradient(180deg, var(--c1), var(--c2));
+        box-shadow:
+          0 6px 0 var(--c3),
+          0 10px 16px rgba(60, 30, 120, 0.2),
+          inset 0 3px 0 rgba(255, 255, 255, 0.45);
+        font-size: min(26px, 5.8vw);
+        font-weight: 900;
+        text-shadow: 0 2px 0 var(--c3);
+        transition: transform 0.08s, box-shadow 0.08s, opacity 0.2s;
+      }
+      .quiz-opt:nth-child(2) {
+        --c1: #ffb3d6;
+        --c2: #ff6fae;
+        --c3: #c63f7f;
+      }
+      .quiz-opt:nth-child(3) {
+        --c1: #ffd36b;
+        --c2: #ff9a3c;
+        --c3: #c95f1a;
+      }
+      .quiz-opt:nth-child(4) {
+        --c1: #c4b2ff;
+        --c2: #8a6cff;
+        --c3: #5a3fc8;
+      }
+      .quiz-opt:active:not(:disabled) {
+        transform: translateY(4px);
+        box-shadow: 0 2px 0 var(--c3), inset 0 3px 0 rgba(255, 255, 255, 0.45);
+      }
+      .quiz-opt .key {
+        position: absolute;
+        top: 6px;
+        left: 8px;
+        min-width: 22px;
+        height: 22px;
+        padding: 0 5px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.92);
+        color: var(--c3);
+        font-size: 13px;
+        font-weight: 900;
+        line-height: 22px;
+        text-shadow: none;
+      }
+      .quiz-opt .mark {
+        position: absolute;
+        top: -8px;
+        right: -6px;
+        display: none;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        border: 3px solid #fff;
+        border-radius: 50%;
+        font-size: 16px;
+        font-weight: 900;
+        text-shadow: none;
+        box-shadow: 0 3px 0 rgba(0, 0, 0, 0.25);
+      }
+      .quiz-opt.is-correct {
+        --c1: #9cee8f;
+        --c2: #3cc46a;
+        --c3: #23894a;
+        transform: scale(1.03);
+      }
+      .quiz-opt.is-correct .mark {
+        display: grid;
+        background: #23894a;
+      }
+      .quiz-opt.is-wrong {
+        --c1: #ff9eb5;
+        --c2: #e0457b;
+        --c3: #9c204b;
+      }
+      .quiz-opt.is-wrong .mark {
+        display: grid;
+        background: #9c204b;
+      }
+      .quiz-opt.is-dim {
+        opacity: 0.42;
+      }
+      .quiz-card[data-kid="1"] .quiz-opt {
+        min-height: 82px;
+        font-size: min(32px, 7.2vw);
+      }
+      #quizFeedback {
+        min-height: 34px;
+        margin-top: 14px;
+        padding: 8px 14px;
+        border-radius: 16px;
+        font-size: 17px;
+        font-weight: 800;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      #quizFeedback:empty {
+        display: none;
+      }
+      #quizFeedback.ok {
+        background: #e6faec;
+        color: #1f8a48;
+        border: 2px solid #96e0ad;
+      }
+      #quizFeedback.bad {
+        background: #ffedf2;
+        color: #c2315f;
+        border: 2px solid #ffb8cc;
+      }
+      #quizFeedback img {
+        width: 24px;
+        height: 24px;
+        object-fit: contain;
+      }
+      .quiz-tip {
+        margin: 10px 0 0;
+        font-size: 13px;
+        color: var(--ink-soft);
+      }
     </style>
   </head>
   <body>
@@ -754,6 +1030,9 @@
         <circle cx="12" cy="9" r="1.6" />
         <path d="M7.5 14 5 17.5l2.8.2M16.5 14l2.5 3.5-2.8.2M10.2 17.5 12 21l1.8-3.5" />
       </symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24">
+        <path d="M13 2 5 13h6l-1 9 9-12h-6z" fill="currentColor" stroke="none" />
+      </symbol>
     </svg>
 
     <canvas id="game"></canvas>
@@ -830,6 +1109,38 @@
         <button class="ghost" type="button" data-action="back">
           <svg class="ic" aria-hidden="true"><use href="#i-back" /></svg>返回
         </button>
+      </div>
+    </div>
+
+    <div id="quiz" class="overlay" hidden>
+      <div id="quizCard" class="card quiz-card">
+        <div id="quizMascot" class="quiz-mascot" data-mood="think">
+          <img id="quizMascotImg" alt="" hidden />
+          <svg id="quizMascotSvg" viewBox="0 0 64 64" aria-hidden="true">
+            <path d="M18 46h28a11 11 0 0 0 2-21.8A14 14 0 0 0 21 20a10 10 0 0 0-3 26z" fill="#fff" stroke="#5a3fc8" stroke-width="3" stroke-linejoin="round" />
+            <circle cx="25" cy="34" r="3" fill="#4b3a8c" />
+            <circle cx="39" cy="34" r="3" fill="#4b3a8c" />
+            <path id="quizMascotMouth" d="M28 41q4 3 8 0" fill="none" stroke="#4b3a8c" stroke-width="2.6" stroke-linecap="round" />
+          </svg>
+        </div>
+        <div class="quiz-meta">
+          <span id="quizIndex" class="quiz-tag">第 1 题</span>
+          <div id="quizFast" class="quiz-fast">
+            <img id="quizFastImg" class="quiz-fast-ic" alt="" hidden />
+            <svg id="quizFastSvg" class="ic" aria-hidden="true"><use href="#i-bolt" /></svg>
+            <span id="quizFastLabel">快答奖励</span>
+            <div class="quiz-fast-track"><div id="quizFastFill"></div></div>
+          </div>
+        </div>
+        <div class="quiz-prompt-row">
+          <h2 id="quizPrompt"></h2>
+          <button id="quizSpeak" type="button" aria-label="再读一遍" hidden>
+            <svg class="ic" aria-hidden="true"><use href="#i-sound-on" /></svg>
+          </button>
+        </div>
+        <div id="quizOptions"></div>
+        <div id="quizFeedback"></div>
+        <p id="quizTip" class="quiz-tip">点击选项，或按键盘 <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> 作答</p>
       </div>
     </div>
 

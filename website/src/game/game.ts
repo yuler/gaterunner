@@ -6,7 +6,8 @@ import { loadContent } from "../questions/index.ts";
 import type { Entity } from "../sim/entities.ts";
 import { FixedLoop } from "../sim/loop.ts";
 import { NO_INPUT, type RunEvent, Runner } from "../sim/runner.ts";
-import { recordBest } from "../store.ts";
+import { GATE_FAST_BONUS, GATE_FAST_LIMIT, GATE_FAST_STARS, GATE_POINTS } from "../sim/tuning.ts";
+import { recordBest, saved } from "../store.ts";
 import type { Ui } from "../ui.ts";
 import { Flow } from "./flow.ts";
 import {
@@ -23,8 +24,25 @@ import {
 const IDLE_SPEED = 5;
 /** 大门在身后多远时回收它的门面槽位。 */
 const GATE_RELEASE = 25;
+/** 答题结果展示时长（秒）：答对轻快，答错多留一点时间看清正解。 */
+const QUIZ_CLOSE_OK = 0.9;
+const QUIZ_CLOSE_BAD = 1.4;
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+function speakText(text: string, lang: string): void {
+  if (!saved.voice || typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  try {
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = lang;
+    u.rate = 0.95;
+    synth.speak(u);
+  } catch {
+    // 浏览器不支持或语音包缺失时静默跳过。
+  }
+}
 
 /**
  * 把局流程（Flow）、模拟（Runner）、画面（World）和界面（Hud / Ui）连起来。
@@ -42,6 +60,10 @@ export class Game {
   private readonly gatesShown: Entity[] = [];
   /** 当前顶部横幅显示的是哪种内容。 */
   private banner: "none" | "rule" | "gate" | "info" = "none";
+  /** 弹窗答题状态：快答剩余时间、结果展示倒计时、本局总门数。 */
+  private quizFastLeft = 0;
+  private quizCloseLeft = 0;
+  private quizTotal = 0;
 
   constructor(
     private readonly world: World,
@@ -69,6 +91,9 @@ export class Game {
 
   showMenu(): void {
     this.flow.toMenu();
+    this.world.setQuizFocus(false);
+    this.quizFastLeft = 0;
+    this.quizCloseLeft = 0;
     this.input.enabled = false;
     this.ui.setHud(false);
     this.ui.setCountdown(null);
@@ -96,12 +121,16 @@ export class Game {
       this.mode = mode;
       this.subject = subject;
       this.world.newRun();
+      this.world.setQuizFocus(false);
       this.gatesShown.length = 0;
+      this.quizFastLeft = 0;
+      this.quizCloseLeft = 0;
       // ?seed=123 可以复现同一条赛道，方便反馈问题和调手感。
       const fixed = Number(new URLSearchParams(location.search).get("seed"));
       const seed = fixed > 0 ? fixed >>> 0 : (Date.now() ^ (Math.random() * 0x7fffffff)) >>> 0;
       console.info(`[gaterunner] seed=${seed}`);
       this.run = new Runner({ seed, tuning: mode.tuning, content });
+      this.quizTotal = this.run.entities.filter((e) => e.kind === "gate").length;
       this.loop = new FixedLoop();
       this.idle = 0;
       this.input.mode = mode.lanes ? "lanes" : "steer";
@@ -116,7 +145,10 @@ export class Game {
       // ?skip=800 开局直接快进到 800 米处，用来检查后面的道具和调手感。
       const skip = Number(new URLSearchParams(location.search).get("skip"));
       if (skip > 0) {
-        while (this.run.distance < Math.min(skip, mode.tuning.length - 30)) this.run.step(NO_INPUT);
+        while (this.run.distance < Math.min(skip, mode.tuning.length - 30)) {
+          if (this.run.activeGate) this.run.answerGate(this.run.activeGate.q?.correct ?? 0, false);
+          this.run.step(NO_INPUT);
+        }
         this.drain(this.run.distance);
       }
       this.ui.show(null);
@@ -142,6 +174,11 @@ export class Game {
 
   resume(): void {
     if (!this.flow.resume()) return;
+    if (this.flow.phase === "quiz") {
+      this.input.enabled = false;
+      this.ui.show("quiz");
+      return;
+    }
     this.input.enabled = !this.run?.ended;
     this.ui.show(null);
   }
@@ -165,7 +202,12 @@ export class Game {
     const run = this.run;
     if (run && this.flow.simulating) {
       const steps = this.loop.advance(dt);
-      for (let i = 0; i < steps; i++) run.step(this.input.sample());
+      for (let i = 0; i < steps; i++) {
+        run.step(this.input.sample());
+        if (run.activeGate) break;
+      }
+    } else if (this.flow.phase === "quiz") {
+      this.updateQuiz(dt);
     } else if (this.flow.phase === "menu" || this.flow.phase === "results") {
       this.idle += IDLE_SPEED * dt;
     }
@@ -271,21 +313,20 @@ export class Game {
       case "gateAhead":
         w.gateAhead(e.e);
         this.gatesShown.push(e.e);
-        if (e.e.q) this.setBanner("gate", e.e.q.prompt);
+        break;
+      case "gateQuiz":
+        this.openQuiz(e.e);
         break;
       case "gatePass":
-        w.gatePass(e.e, e.lane, distance);
+        w.gatePass(e.e, distance);
         sfx?.good();
         this.setBanner("none");
         break;
-      case "gateWrong": {
-        w.gateWrong(e.e, e.lane);
+      case "gateWrong":
+        w.gateWrong(e.e, distance);
         sfx?.bad();
-        const q = e.e.q;
-        if (q) this.hud.showHint(`正确答案：${q.options[q.correct] ?? ""}`);
         this.setBanner("none");
         break;
-      }
       case "laneChange":
         sfx?.whoosh(e.dir);
         break;
@@ -297,41 +338,105 @@ export class Game {
     }
   }
 
+  private openQuiz(gate: Entity): void {
+    const q = gate.q;
+    const run = this.run;
+    if (!q || !run || !this.flow.enterQuiz()) return;
+    this.input.enabled = false;
+    this.input.clear();
+    this.ui.setTouchControls(false, false);
+    this.world.setQuizFocus(true);
+    this.setBanner("none");
+    this.quizFastLeft = GATE_FAST_LIMIT;
+    this.quizCloseLeft = 0;
+
+    const lang = this.subject === "english" ? "en-US" : "zh-CN";
+    const canSpeak = this.mode.id === "kid" || this.subject === "english";
+    const speak = () => speakText(q.prompt, lang);
+
+    this.ui.showQuiz({
+      q,
+      index: run.gateAnswers.length + 1,
+      total: this.quizTotal,
+      kid: this.mode.id === "kid",
+      canSpeak,
+      onSpeak: speak,
+      onAnswer: (choice) => this.submitQuiz(choice),
+    });
+    if (canSpeak) speak();
+  }
+
+  private submitQuiz(choice: number): void {
+    const run = this.run;
+    const q = run?.activeGate?.q;
+    if (!run || !q) return;
+    const fast = this.quizFastLeft > 0;
+    const res = run.answerGate(choice, fast);
+    if (!res) return;
+    this.drain(run.distance);
+    this.ui.showQuizResult({
+      chosen: choice,
+      correct: q.correct,
+      ok: res.ok,
+      fast,
+      points: GATE_POINTS + (fast ? GATE_FAST_BONUS : 0),
+      fastStars: GATE_FAST_STARS,
+      reward: res.reward,
+      correctText: q.options[q.correct] ?? "",
+    });
+    this.quizCloseLeft = res.ok ? QUIZ_CLOSE_OK : QUIZ_CLOSE_BAD;
+  }
+
+  private updateQuiz(dt: number): void {
+    if (this.quizCloseLeft > 0) {
+      this.quizCloseLeft -= dt;
+      if (this.quizCloseLeft <= 0) this.closeQuiz();
+      return;
+    }
+    this.quizFastLeft = Math.max(0, this.quizFastLeft - dt);
+    this.ui.updateQuizFast(this.quizFastLeft / GATE_FAST_LIMIT);
+  }
+
+  private closeQuiz(): void {
+    this.quizCloseLeft = 0;
+    this.world.setQuizFocus(false);
+    if (!this.flow.exitQuiz()) return;
+    this.ui.show(null);
+    this.ui.setTouchControls(this.mode.lanes, !this.mode.lanes && this.touch);
+    this.input.enabled = !this.run?.ended;
+  }
+
   private finish(): void {
     const run = this.run;
     if (!run) return;
     this.ui.setHud(false);
     const gatesOk = run.gateAnswers.filter((g) => g.ok).length;
+    const gatesTotal = run.gateAnswers.length;
     const record = recordBest(bestKey(this.mode.id, this.subject), {
       score: run.score,
-      correct: run.bubblesOk + gatesOk,
-      total: run.bubblesOk + run.bubblesBad + run.gateAnswers.length,
+      correct: gatesOk,
+      total: gatesTotal,
     });
-    const answered = run.bubblesOk + run.bubblesBad + run.gateAnswers.length;
     const title =
       this.mode.id === "kid" ? "跑完啦！" : `${this.mode.name} · ${SUBJECT_NAMES[this.subject]}`;
     this.ui.showResults({
       title,
-      rating: this.mode.id === "kid" ? stars(run.bubblesOk + gatesOk, answered) : null,
+      rating: this.mode.id === "kid" ? stars(gatesOk, gatesTotal) : null,
       score: run.score,
       stars: run.stars,
-      bubblesOk: run.bubblesOk,
-      bubblesBad: run.bubblesBad,
       gatesOk,
-      gatesTotal: run.gateAnswers.length,
+      gatesTotal,
+      fastAnswers: run.fastAnswers,
       maxCombo: run.maxCombo,
       seconds: run.time,
       record,
-      review: [
-        ...run.gateAnswers
-          .filter((g) => !g.ok)
-          .map((g) => ({
-            prompt: g.q.prompt,
-            chosen: g.q.options[g.chosen] ?? "",
-            correct: g.q.options[g.q.correct] ?? "",
-          })),
-        ...run.misses.map((m) => ({ prompt: m.rule, chosen: m.label, correct: "" })),
-      ],
+      review: run.gateAnswers
+        .filter((g) => !g.ok)
+        .map((g) => ({
+          prompt: g.q.prompt,
+          chosen: g.q.options[g.chosen] ?? "",
+          correct: g.q.options[g.q.correct] ?? "",
+        })),
     });
   }
 }

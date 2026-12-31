@@ -22,7 +22,7 @@ describe("Flow", () => {
     expect(f.simulating).toBe(true);
   });
 
-  test("暂停回到暂停前的阶段（包括倒计时）", () => {
+  test("暂停回到暂停前的阶段（包括倒计时和答题弹窗）", () => {
     const f = new Flow();
     f.start();
     tickFor(f, 1);
@@ -31,6 +31,19 @@ describe("Flow", () => {
     expect(tickFor(f, 10)).toEqual([]);
     expect(f.resume()).toBe(true);
     expect(f.phase).toBe("countdown");
+
+    tickFor(f, COUNTDOWN);
+    expect(f.phase).toBe("running");
+    expect(f.enterQuiz()).toBe(true);
+    expect(f.phase).toBe("quiz");
+    expect(f.simulating).toBe(false);
+    expect(f.pause()).toBe(true);
+    expect(f.phase).toBe("paused");
+    expect(f.resume()).toBe(true);
+    expect(f.phase).toBe("quiz");
+    expect(f.exitQuiz()).toBe(true);
+    expect(f.phase).toBe("running");
+    expect(f.simulating).toBe(true);
   });
 
   test("菜单和结算页不能暂停", () => {

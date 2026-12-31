@@ -1,13 +1,15 @@
 /**
  * 一局的生命周期状态机（纯逻辑，便于测试）：
  *
- *   menu ──start──▶ countdown ──3 秒──▶ running ──runEnded──▶ ending ──1.2 秒──▶ results
- *                       │                  │
- *                       └──pause──▶ paused ◀┘   （resume 回到暂停前的阶段）
+ *   menu ──start──▶ countdown ──3 秒──▶ running ◀──exitQuiz──▶ quiz
+ *                       │                  │                     │
+ *                       │                  ├──runEnded──▶ ending ──1.2 秒──▶ results
+ *                       └──pause──▶ paused ◀─────────────────────┘
+ *                                   （resume 回到暂停前的阶段）
  *
- * 只有 running 和 ending 阶段推进 sim；ending 期间门已答完，主角继续跑一小段再出结算页。
+ * 只有 running 和 ending 阶段推进 sim；quiz 期间暂停跑酷等待弹窗答题。
  */
-export type Phase = "menu" | "countdown" | "running" | "paused" | "ending" | "results";
+export type Phase = "menu" | "countdown" | "running" | "quiz" | "paused" | "ending" | "results";
 
 export type FlowSignal = { type: "count"; n: number } | { type: "go" } | { type: "results" };
 
@@ -18,7 +20,7 @@ export class Flow {
   phase: Phase = "menu";
   private countdown = 0;
   private endingT = 0;
-  private resumeTo: "countdown" | "running" | "ending" = "running";
+  private resumeTo: "countdown" | "running" | "quiz" | "ending" = "running";
 
   /** sim 是否应该推进。 */
   get simulating(): boolean {
@@ -27,7 +29,12 @@ export class Flow {
 
   /** 是否处在一局之中（可暂停）。 */
   get inRun(): boolean {
-    return this.phase === "countdown" || this.phase === "running" || this.phase === "ending";
+    return (
+      this.phase === "countdown" ||
+      this.phase === "running" ||
+      this.phase === "quiz" ||
+      this.phase === "ending"
+    );
   }
 
   start(): FlowSignal {
@@ -36,9 +43,21 @@ export class Flow {
     return { type: "count", n: COUNTDOWN };
   }
 
+  enterQuiz(): boolean {
+    if (this.phase !== "running") return false;
+    this.phase = "quiz";
+    return true;
+  }
+
+  exitQuiz(): boolean {
+    if (this.phase !== "quiz") return false;
+    this.phase = "running";
+    return true;
+  }
+
   pause(): boolean {
     if (!this.inRun) return false;
-    this.resumeTo = this.phase as "countdown" | "running" | "ending";
+    this.resumeTo = this.phase as "countdown" | "running" | "quiz" | "ending";
     this.phase = "paused";
     return true;
   }

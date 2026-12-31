@@ -8,6 +8,13 @@ import { NO_INPUT, type RunInput, Runner } from "../src/sim/runner.ts";
 import {
   BOUNCE_V,
   FALL_MULT,
+  GATE_FAST_BONUS,
+  GATE_FAST_STARS,
+  GATE_POINTS,
+  GATE_SAFE_AFTER,
+  GATE_SAFE_BEFORE,
+  GATE_TRIGGER_DIST,
+  GATE_WRONG_STUMBLE_T,
   GRAVITY,
   JUMP_V,
   LANES,
@@ -241,18 +248,43 @@ describe("题目", () => {
     expect(r.misses.map((m) => m.label)).toEqual(["B"]);
   });
 
-  test("关底大门：按所在车道判定，答对 +100 并加速", () => {
-    const q = { prompt: "?", options: ["0", "1", "2"], correct: 2 };
-    const r = runner([ent("gate", 40, 0, { q, hit: -1, h: 2.6 })]);
-    const ev = types(runTo(r, 50, hold({ targetX: laneX(2) })));
+  test("云端问答大门：跑到门前停住弹题，答对加分+冲刺+道具，答错清连击+减速不扣分", () => {
+    const q = { prompt: "?", options: ["0", "1", "2", "3"], correct: 2 };
+    const r = runner([ent("gate", 40, 0, { q, hit: -1, h: 4.8 })]);
+    const ev = types(play(r, 4));
     expect(ev).toContain("gateAhead");
-    expect(ev).toContain("gatePass");
-    expect(r.score).toBe(100);
-    expect(r.boostT).toBeGreaterThan(0);
+    expect(ev).toContain("gateQuiz");
+    expect(r.activeGate?.q).toEqual(q);
+    expect(r.distance).toBeCloseTo(40 - GATE_TRIGGER_DIST, 3);
+    // 未作答前不再前进。
+    const stoppedAt = r.distance;
+    play(r, 1);
+    expect(r.distance).toBe(stoppedAt);
 
-    const w = runner([ent("gate", 40, 0, { q, hit: -1, h: 2.6 })]);
-    expect(types(runTo(w, 50))).toContain("gateWrong");
-    expect(w.gateAnswers).toEqual([{ q, chosen: 1, ok: false }]);
+    // 快答答对：+100 + 快答奖励 + 冲刺 + 随机道具（磁铁或护盾）。
+    const res = r.answerGate(2, true);
+    expect(res?.ok).toBe(true);
+    expect(r.activeGate).toBeNull();
+    expect(r.score).toBe(GATE_POINTS + GATE_FAST_BONUS);
+    expect(r.stars).toBe(GATE_FAST_STARS);
+    expect(r.fastAnswers).toBe(1);
+    expect(r.boostT).toBeGreaterThan(0);
+    expect(r.shield || r.magnetT > 0).toBe(true);
+    expect(types(r.events.splice(0))).toContain("gatePass");
+
+    // 答错：连击清零 + 减速，但不扣已得分数和星星。
+    const w = runner([ent("star", 10), ent("gate", 40, 0, { q, hit: -1, h: 4.8 })]);
+    play(w, 4);
+    const scoreBefore = w.score;
+    const starsBefore = w.stars;
+    const wrong = w.answerGate(0, false);
+    expect(wrong?.ok).toBe(false);
+    expect(w.combo).toBe(0);
+    expect(w.score).toBe(scoreBefore);
+    expect(w.stars).toBe(starsBefore);
+    expect(w.stumbleT).toBeGreaterThanOrEqual(GATE_WRONG_STUMBLE_T);
+    expect(types(w.events.splice(0))).toContain("gateWrong");
+    expect(w.gateAnswers).toEqual([{ q, chosen: 0, ok: false, fast: false }]);
   });
 
   test("冲过终点结束", () => {
@@ -278,40 +310,53 @@ describe("赛道生成与确定性", () => {
         jump: tick % 150 < 30,
         lane: tick % 200 === 0 ? 1 : tick % 200 === 100 ? -1 : 0,
       });
+      const runFull = (r: Runner) => {
+        const out: string[] = [];
+        for (let i = 0; i < 400 * 120 && !r.ended; i++) {
+          if (r.activeGate?.q) {
+            const pick = r.gateAnswers.length % 2 === 0 ? r.activeGate.q.correct : 0;
+            r.answerGate(pick, r.gateAnswers.length % 3 === 0);
+          }
+          r.step(script(r.tick));
+          for (const e of r.events.splice(0)) out.push(e.type);
+        }
+        return out;
+      };
       const a = make();
       const b = make();
       expect(b.course).toEqual(a.course);
-      const ea = types(play(a, 400, script));
-      const eb = types(play(b, 400, script));
+      const ea = runFull(a);
+      const eb = runFull(b);
       expect(b.snapshot()).toEqual(a.snapshot());
       expect(eb).toEqual(ea);
       expect(a.ended).toBe(true);
-      expect(ea).toContain("segmentStart");
+      expect(ea).toContain("gateQuiz");
     });
   }
 
-  test("赛道结构：排序、题目段、关底大门、终点", () => {
+  test("赛道结构：排序、5~6 扇问答大门、门前后无障碍安全区、终点", () => {
     const r = new Runner({ seed: 5, tuning: MODES.g4.tuning, content: contentFor("g4", "math") });
-    const { entities, segments, length } = r.course;
+    const { entities, segments } = r.course;
     for (let i = 1; i < entities.length; i++) {
       const a = entities[i - 1];
       const b = entities[i];
       if (a && b) expect(b.s - b.hs).toBeGreaterThanOrEqual(a.s - a.hs);
     }
-    expect(segments.length).toBeGreaterThanOrEqual(2);
-    for (const seg of segments) {
-      expect(seg.end).toBeLessThan(length);
-      const rows = new Map<number, boolean[]>();
+    expect(segments).toHaveLength(0);
+    expect(entities.filter((e) => e.kind === "bubble")).toHaveLength(0);
+    const gates = entities.filter((e) => e.kind === "gate");
+    expect(gates.length).toBeGreaterThanOrEqual(5);
+    expect(gates.length).toBeLessThanOrEqual(6);
+    for (const g of gates) {
+      expect(g.q?.options.length).toBe(4);
+      // 大门前后安全区内不能有障碍物。
       for (const e of entities) {
-        if (e.kind !== "bubble" || e.segment !== seg.index) continue;
-        expect(e.s).toBeGreaterThanOrEqual(seg.start);
-        expect(e.s).toBeLessThan(seg.end);
-        rows.set(e.s, [...(rows.get(e.s) ?? []), e.ok === true]);
+        if (e.kind !== "block" && e.kind !== "storm" && e.kind !== "wind") continue;
+        const overlapsSafe =
+          e.s + e.hs > g.s - GATE_SAFE_BEFORE && e.s - e.hs < g.s + GATE_SAFE_AFTER;
+        expect(overlapsSafe).toBe(false);
       }
-      expect(rows.size).toBeGreaterThan(0);
-      for (const row of rows.values()) expect(row.some(Boolean)).toBe(true);
     }
-    expect(entities.filter((e) => e.kind === "gate").length).toBeGreaterThanOrEqual(1);
     expect(entities.filter((e) => e.kind === "star").length).toBeGreaterThan(150);
     expect(entities.at(-1)?.kind).toBe("finish");
   });

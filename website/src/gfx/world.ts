@@ -14,7 +14,7 @@ import {
 } from "three";
 import type { Tier } from "../perf/tiers.ts";
 import type { Entity } from "../sim/entities.ts";
-import { LANE_W, LANES, laneX } from "../sim/tuning.ts";
+import { LANE_W, LANES } from "../sim/tuning.ts";
 import { CameraRig } from "./camera.ts";
 import { Gates } from "./gates.ts";
 import { Sprite } from "./models/sprite.ts";
@@ -197,20 +197,31 @@ export class World {
     this.rig.kick(7);
   }
 
+  setQuizFocus(on: boolean): void {
+    this.rig.setFocus(on);
+  }
+
   gateAhead(e: Entity): void {
     this.gates.assign(e);
   }
 
-  gatePass(e: Entity, lane: number, distance: number): void {
-    this.gates.mark(e, lane);
-    this.particles.burst(laneX(lane), 1.35, -(e.s - distance), GOOD, 60);
-    this.rig.kick(8);
-    this.pulse(WHITE, 0.3);
+  gatePass(e: Entity, distance: number): void {
+    this.gates.mark(e, true);
+    const z = -(e.s - distance);
+    this.particles.burst(0, 2.2, z, GOLD, 52);
+    this.particles.burst(-2.4, 2.0, z, GOOD, 24);
+    this.particles.burst(2.4, 2.0, z, CYAN, 24);
+    this.rig.kick(10);
+    this.pulse(GOLD, 0.35);
   }
 
-  gateWrong(e: Entity, lane: number): void {
-    this.gates.mark(e, lane);
-    this.rig.shake(0.12);
+  gateWrong(e: Entity, distance: number): void {
+    this.gates.mark(e, false);
+    const z = -(e.s - distance);
+    this.particles.burst(0, 2.4, z, GREY, 40);
+    this.particles.burst(0, 2.6, z, BAD, 24);
+    this.sprite.stumble();
+    this.rig.shake(0.2);
     this.pulse(BAD, 0.55);
   }
 

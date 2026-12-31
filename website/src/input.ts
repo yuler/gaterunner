@@ -108,6 +108,18 @@ export class Input {
   private keydown(e: KeyboardEvent): void {
     this.gesture();
     switch (e.code) {
+      case "KeyC":
+        if (!e.repeat) this.onView();
+        e.preventDefault();
+        return;
+      case "Escape":
+      case "KeyP":
+        if (!e.repeat) this.onPause();
+        e.preventDefault();
+        return;
+    }
+    if (!this.enabled) return;
+    switch (e.code) {
       case "KeyA":
       case "ArrowLeft":
         this.left = true;
@@ -122,13 +134,6 @@ export class Input {
       case "KeyW":
       case "ArrowUp":
         this.jumpKey = true;
-        break;
-      case "KeyC":
-        if (!e.repeat) this.onView();
-        break;
-      case "Escape":
-      case "KeyP":
-        if (!e.repeat) this.onPause();
         break;
       default:
         return;

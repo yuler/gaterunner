@@ -15,12 +15,16 @@ import {
   FOLLOW_GAIN,
   FOLLOW_MAX,
   GATE_BOOST_T,
+  GATE_BRAKE_DIST,
+  GATE_FAST_BONUS,
+  GATE_FAST_STARS,
   GATE_POINTS,
+  GATE_TRIGGER_DIST,
+  GATE_WRONG_STUMBLE_T,
   GRAVITY,
   JUMP_BUFFER,
   JUMP_V,
   LANES,
-  laneOf,
   laneX,
   MAGNET_R,
   MAGNET_T,
@@ -78,8 +82,9 @@ export type RunEvent =
   | { type: "segmentStart"; seg: Segment }
   | { type: "segmentEnd"; seg: Segment }
   | { type: "gateAhead"; e: Entity }
-  | { type: "gatePass"; e: Entity; lane: number }
-  | { type: "gateWrong"; e: Entity; lane: number }
+  | { type: "gateQuiz"; e: Entity }
+  | { type: "gatePass"; e: Entity; chosen: number; fast: boolean; reward: Power }
+  | { type: "gateWrong"; e: Entity; chosen: number }
   | { type: "laneChange"; lane: number; dir: -1 | 1 }
   | { type: "finish" };
 
@@ -87,6 +92,8 @@ export interface GateAnswer {
   q: Question;
   chosen: number;
   ok: boolean;
+  fast: boolean;
+  reward?: Power;
 }
 
 export interface BubbleMiss {
@@ -127,6 +134,7 @@ export class Runner {
   maxCombo = 0;
   bubblesOk = 0;
   bubblesBad = 0;
+  fastAnswers = 0;
   hits = 0;
   readonly gateAnswers: GateAnswer[] = [];
   readonly misses: BubbleMiss[] = [];
@@ -137,6 +145,8 @@ export class Runner {
   shield = false;
   /** 当前所在的题目段，不在题目段时为 null。 */
   segment: Segment | null = null;
+  /** 当前停在门前等待弹窗答题的大门。 */
+  activeGate: Entity | null = null;
   ended = false;
 
   readonly events: RunEvent[] = [];
@@ -190,6 +200,12 @@ export class Runner {
       this.coast();
       return;
     }
+    if (this.activeGate) {
+      this.prevDistance = this.distance;
+      this.prevX = this.x;
+      this.prevY = this.y;
+      return;
+    }
     this.prevDistance = this.distance;
     this.prevX = this.x;
     this.prevY = this.y;
@@ -230,9 +246,28 @@ export class Runner {
     let target = this.cruiseAt(this.distance);
     if (this.boostT > 0) target *= BOOST_MULT;
     if (this.stumbleT > 0) target *= STUMBLE_MULT;
+    // 接近未作答的大门时平滑减速，营造“跑到门前停住答题”的节奏感。
+    const ahead = this.nextLiveGate();
+    if (ahead) {
+      const dist = ahead.s - this.distance;
+      if (dist < GATE_BRAKE_DIST) {
+        const k = Math.max(0, (dist - GATE_TRIGGER_DIST) / (GATE_BRAKE_DIST - GATE_TRIGGER_DIST));
+        target = Math.min(target, Math.max(2.5, target * (0.25 + 0.75 * k)));
+      }
+    }
     const rate = target > this.speed ? SPEED_UP : SPEED_DOWN;
     this.speed += (target - this.speed) * Math.min(1, rate * STEP);
     this.distance += this.speed * STEP;
+  }
+
+  private nextLiveGate(): Entity | null {
+    const list = this.course.entities;
+    for (let i = this.cursor; i < list.length; i++) {
+      const e = list[i] as Entity;
+      if (e.s > this.distance + GATE_BRAKE_DIST + 2) break;
+      if (e.kind === "gate" && e.live) return e;
+    }
+    return null;
   }
 
   private lateral(input: RunInput): void {
@@ -339,8 +374,16 @@ export class Runner {
     let rainbow = false;
     for (let i = this.cursor; i < list.length; i++) {
       const e = list[i] as Entity;
-      if (startOf(e) > this.distance + 6) break;
+      if (startOf(e) > this.distance + GATE_TRIGGER_DIST + 2) break;
       if (!e.live) continue;
+      if (e.kind === "gate") {
+        if (this.distance >= e.s - GATE_TRIGGER_DIST) {
+          this.triggerGate(e);
+          break;
+        }
+        continue;
+      }
+      if (startOf(e) > this.distance + 6) continue;
       const box: Box = {
         minX: e.x - e.hx,
         maxX: e.x + e.hx,
@@ -384,9 +427,6 @@ export class Runner {
           break;
         case "bubble":
           if (touching) this.eatBubble(e);
-          break;
-        case "gate":
-          if (this.prevDistance < e.s && this.distance >= e.s) this.passGate(e);
           break;
         case "finish":
           if (this.distance >= e.s) {
@@ -445,22 +485,56 @@ export class Runner {
     }
   }
 
-  private passGate(e: Entity): void {
-    const q = e.q;
-    if (!q) return;
-    const lane = laneOf(this.x);
-    e.hit = lane;
-    e.live = false;
-    const ok = lane === q.correct;
-    this.gateAnswers.push({ q, chosen: lane, ok });
-    if (ok) {
-      this.score += GATE_POINTS;
-      this.boostT = Math.max(this.boostT, GATE_BOOST_T);
-      this.events.push({ type: "gatePass", e, lane });
-    } else {
-      this.combo = 0;
-      this.events.push({ type: "gateWrong", e, lane });
+  private triggerGate(e: Entity): void {
+    if (!e.q) {
+      e.live = false;
+      return;
     }
+    this.distance = Math.min(this.distance, e.s - GATE_TRIGGER_DIST);
+    this.speed = 0;
+    this.vx = 0;
+    this.y = 0;
+    this.vy = 0;
+    this.grounded = true;
+    this.activeGate = e;
+    this.events.push({ type: "gateQuiz", e });
+  }
+
+  /**
+   * 弹窗作答结算：
+   * - 答对：+100 分（5 秒内快答额外 +50 分 & +5 颗星）+ 3 秒彩虹冲刺 + 随机磁铁/护盾。
+   * - 答错：连击清零 + 1.5 秒乌云绊倒减速，不扣已得分数和星星。
+   */
+  answerGate(chosen: number, fast = false): { ok: boolean; reward?: Power } | null {
+    const e = this.activeGate;
+    const q = e?.q;
+    if (!e || !q) return null;
+    this.activeGate = null;
+    e.live = false;
+    e.hit = chosen;
+    const ok = chosen === q.correct;
+    e.gateResult = ok ? "pass" : "wrong";
+    if (ok) {
+      const reward: Power = this.rand() < 0.5 ? "magnet" : "shield";
+      this.score += GATE_POINTS + (fast ? GATE_FAST_BONUS : 0);
+      if (fast) {
+        this.fastAnswers++;
+        this.stars += GATE_FAST_STARS;
+      }
+      this.combo++;
+      this.maxCombo = Math.max(this.maxCombo, this.combo);
+      this.boostT = Math.max(this.boostT, GATE_BOOST_T);
+      if (reward === "magnet") this.magnetT = Math.max(this.magnetT, MAGNET_T);
+      else this.shield = true;
+      this.gateAnswers.push({ q, chosen, ok: true, fast, reward });
+      this.events.push({ type: "gatePass", e, chosen, fast, reward });
+      return { ok: true, reward };
+    }
+    this.combo = 0;
+    this.stumbleT = Math.max(this.stumbleT, GATE_WRONG_STUMBLE_T);
+    this.gateAnswers.push({ q, chosen, ok: false, fast: false });
+    this.events.push({ type: "gateWrong", e, chosen });
+    return { ok: false };
   }
 
   /** 题目段的进出、关底大门的提前通知。 */

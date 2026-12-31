@@ -43,8 +43,15 @@ export class CameraRig {
   view: View = "bird";
   /** 0 = 鸟瞰，1 = 第一人称。 */
   private blend = 0;
+  /** 0 = 正常跑酷，1 = 答题弹窗聚焦大门。 */
+  private focus = 0;
+  private focusTarget = 0;
   private shakeAmp = 0;
   private fovKick = 0;
+
+  setFocus(on: boolean): void {
+    this.focusTarget = on ? 1 : 0;
+  }
 
   toggle(): View {
     this.view = this.view === "bird" ? "fpv" : "bird";
@@ -77,12 +84,22 @@ export class CameraRig {
         ? Math.min(target, this.blend + step)
         : Math.max(target, this.blend - step);
     const e = smoothstep(this.blend);
+    const fStep = dt / 0.35;
+    this.focus =
+      this.focusTarget > this.focus
+        ? Math.min(this.focusTarget, this.focus + fStep)
+        : Math.max(this.focusTarget, this.focus - fStep);
+    const fe = smoothstep(this.focus);
 
     const follow = BIRD.follow + (FPV.follow - BIRD.follow) * e;
     pos.lerpVectors(BIRD.pos, FPV.pos, e);
     look.lerpVectors(BIRD.look, FPV.look, e);
-    pos.x += playerX * follow;
-    look.x += playerX * follow * 0.8;
+    // 答题聚焦：镜头稍微拉近压低并看向大门中央，给弹窗留出干净的 3D 舞台背景。
+    pos.z -= 2.2 * fe * (1 - e);
+    pos.y -= 1.2 * fe * (1 - e);
+    look.y += 1.4 * fe;
+    pos.x += playerX * follow * (1 - 0.55 * fe);
+    look.x += playerX * follow * 0.8 * (1 - 0.75 * fe);
     // 跳起来时：第一人称完全跟随，鸟瞰只跟一部分，保持地面在画面里。
     const lift = 0.35 + 0.65 * e;
     pos.y += playerY * lift;
@@ -98,7 +115,7 @@ export class CameraRig {
     const cam = this.camera;
     cam.position.copy(pos);
     cam.lookAt(look);
-    const fov = BIRD.fov + (FPV.fov - BIRD.fov) * e + speedFov + this.fovKick;
+    const fov = BIRD.fov + (FPV.fov - BIRD.fov) * e - 8 * fe + speedFov + this.fovKick;
     if (Math.abs(cam.fov - fov) > 0.01) {
       cam.fov = fov;
       cam.updateProjectionMatrix();
