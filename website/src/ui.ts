@@ -1,7 +1,7 @@
 import { MODES, type ModeId, SUBJECT_NAMES, type Subject } from "./game/modes.ts";
 import type { Question } from "./sim/content.ts";
 import type { Power } from "./sim/entities.ts";
-import { Stick } from "./stick.ts";
+import { JumpPad, Stick } from "./stick.ts";
 
 /** Banana3 素材槽位目录：图片放到 website/public/assets/quiz/ 后自动生效，缺失时无缝回退到内置 SVG。 */
 const QUIZ_ASSET_DIR = "/assets/quiz";
@@ -105,9 +105,11 @@ export interface UiHandlers {
   pause(): void;
   /** 触屏摇杆的横向输出（-1..1）。 */
   stick(x: number): void;
+  /** 触屏跳跃热区的按住/松开状态。 */
+  jump(down: boolean): void;
 }
 
-/** DOM 叠加层：菜单、科目、暂停、结算、倒计时、幼儿模式箭头。 */
+/** DOM 叠加层：菜单、科目、暂停、结算、倒计时、触屏摇杆与跳跃区。 */
 export class Ui {
   private readonly screens = {
     menu: el("menu"),
@@ -118,10 +120,11 @@ export class Ui {
   };
   private readonly hud = el("hud");
   private readonly countdown = el("countdown");
-  private readonly arrows = el("arrows");
   private readonly voiceBtn = el<HTMLButtonElement>("voiceBtn");
   private readonly stickZone = el("stickZone");
+  private readonly jumpZone = el("jumpZone");
   private readonly stick: Stick;
+  private readonly jumpPad: JumpPad;
   private readonly quizCard = el("quizCard");
   private readonly quizMascot = el("quizMascot");
   private readonly quizMascotImg = el<HTMLImageElement>("quizMascotImg");
@@ -167,6 +170,7 @@ export class Ui {
     });
 
     this.stick = new Stick(this.stickZone, el("stickBase"), el("stickKnob"), h.stick);
+    this.jumpPad = new JumpPad(this.jumpZone, el("jumpBtn"), h.jump);
     tryLoadImg(this.quizFastImg, this.quizFastSvg, `${QUIZ_ASSET_DIR}/badge-fast.png`);
     this.quizSpeak.addEventListener("click", () => this.quizOnSpeak?.());
     window.addEventListener("keydown", (e) => this.onQuizKey(e));
@@ -194,19 +198,19 @@ export class Ui {
   }
 
   /**
-   * arrows：幼儿模式的大箭头；touchSteer：四年级触屏的左摇杆 + 右跳跃按钮。
+   * touchControls：触屏设备（iPad / 手机）的左摇杆 + 右跳跃热区。
    */
-  setHud(visible: boolean, arrows = false, touchSteer = false): void {
+  setHud(visible: boolean, touchControls = false): void {
     this.hud.hidden = !visible;
-    this.setTouchControls(visible && arrows, visible && touchSteer);
+    this.setTouchControls(visible && touchControls);
   }
 
-  /** 答题弹窗期间临时隐藏摇杆/跳跃/大箭头，避免误触。 */
-  setTouchControls(arrows: boolean, touchSteer: boolean): void {
-    this.arrows.hidden = !arrows;
-    el("jumpBtn").hidden = !touchSteer;
-    this.stickZone.hidden = !touchSteer;
+  /** 答题弹窗期间临时隐藏摇杆和跳跃区，避免误触。 */
+  setTouchControls(visible: boolean): void {
+    this.stickZone.hidden = !visible;
+    this.jumpZone.hidden = !visible;
     this.stick.release();
+    this.jumpPad.release();
   }
 
   showQuiz(v: QuizView): void {
@@ -386,13 +390,5 @@ export class Ui {
       review.append(li);
     }
     this.show("results");
-  }
-
-  arrowButtons(): [HTMLElement, HTMLElement] {
-    return [el("leftBtn"), el("rightBtn")];
-  }
-
-  jumpButton(): HTMLElement {
-    return el("jumpBtn");
   }
 }

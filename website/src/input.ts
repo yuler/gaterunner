@@ -1,26 +1,17 @@
 import { NO_INPUT, type RunInput } from "./sim/runner.ts";
 
-/** 手指移动不超过这个距离（像素）、时间不超过 TAP_MS 视为“点按”。 */
-const TAP_PX = 14;
-const TAP_MS = 350;
-/** 横向滑动超过这个距离视为“换道”（幼儿模式）。 */
-const SWIPE_PX = 30;
 /** 向上滑超过这个距离视为“跳”。 */
 const SWIPE_UP_PX = 40;
 /** 上滑起跳时模拟按住跳跃键的时长（毫秒），相当于一次中等高度的跳。 */
 const SWIPE_JUMP_MS = 180;
 
-export type InputMode = "steer" | "lanes";
-
 /**
  * 键盘与触屏输入，每个 sim 步调用一次 sample() 取输入。
  *
- * - 连续模式（四年级）：A/D、←/→ 按住转向；触屏用左下角的摇杆（模拟量 -1..1）；
- *   空格 / W / ↑、右下角跳跃按钮或在画面上上滑起跳（按住跳得更高）。
- * - 车道模式（幼儿）：按一下换一条道，点屏幕左右两边或大箭头按钮。
+ * - 幼儿与四年级统一操作：A/D、←/→ 按住转向；iPad/手机用左侧浮动摇杆（模拟量 -1..1）；
+ *   空格 / W / ↑、右下方跳跃区或在画面上上滑起跳（按住跳得更高）。
  */
 export class Input {
-  mode: InputMode = "steer";
   /** 只有一局进行中才接收操作。 */
   enabled = false;
   onView: () => void = () => {};
@@ -28,7 +19,6 @@ export class Input {
   /** 第一次用户手势（用于解锁音频）。 */
   onFirstGesture: () => void = () => {};
 
-  private readonly laneMoves: (-1 | 1)[] = [];
   private left = false;
   private right = false;
   /** 摇杆横向输出，-1..1。 */
@@ -41,7 +31,6 @@ export class Input {
     id: number;
     x0: number;
     y0: number;
-    t0: number;
     jumped: boolean;
   } | null = null;
 
@@ -67,19 +56,12 @@ export class Input {
       steer: Math.max(-1, Math.min(1, keys + this.stick)),
       targetX: null,
       jump: this.jumpKey || this.jumpButton || performance.now() < this.jumpPulseUntil,
-      lane: this.laneMoves.shift() ?? 0,
+      lane: 0,
     };
   }
 
   clear(): void {
-    this.laneMoves.length = 0;
     this.releaseAll();
-  }
-
-  /** 幼儿模式换道（大箭头按钮也调用这个）。 */
-  pushLane(dir: -1 | 1): void {
-    if (!this.enabled || this.mode !== "lanes") return;
-    if (this.laneMoves.length < 3) this.laneMoves.push(dir);
   }
 
   /** 屏幕上的跳跃按钮。 */
@@ -123,12 +105,10 @@ export class Input {
       case "KeyA":
       case "ArrowLeft":
         this.left = true;
-        if (!e.repeat) this.pushLane(-1);
         break;
       case "KeyD":
       case "ArrowRight":
         this.right = true;
-        if (!e.repeat) this.pushLane(1);
         break;
       case "Space":
       case "KeyW":
@@ -161,13 +141,13 @@ export class Input {
 
   private pointerdown(e: PointerEvent): void {
     if (e.pointerType === "mouse" || this.touch) return;
-    this.touch = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: e.timeStamp, jumped: false };
+    this.touch = { id: e.pointerId, x0: e.clientX, y0: e.clientY, jumped: false };
   }
 
   private pointermove(e: PointerEvent): void {
     const t = this.touch;
-    if (!t || t.id !== e.pointerId || !this.enabled || this.mode !== "steer") return;
-    // 摇杆之外的画面区域：上滑也能起跳。
+    if (!t || t.id !== e.pointerId || !this.enabled) return;
+    // 摇杆和跳跃区之外的画面区域：上滑也能起跳。
     const dx = e.clientX - t.x0;
     const dy = e.clientY - t.y0;
     if (!t.jumped && -dy > SWIPE_UP_PX && -dy > Math.abs(dx)) {
@@ -180,13 +160,5 @@ export class Input {
     const t = this.touch;
     if (!t || t.id !== e.pointerId) return;
     this.touch = null;
-    if (this.mode !== "lanes") return;
-    const dx = e.clientX - t.x0;
-    const dy = e.clientY - t.y0;
-    if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy)) {
-      this.pushLane(dx < 0 ? -1 : 1);
-    } else if (Math.hypot(dx, dy) < TAP_PX && e.timeStamp - t.t0 < TAP_MS) {
-      this.pushLane(e.clientX < window.innerWidth / 2 ? -1 : 1);
-    }
   }
 }

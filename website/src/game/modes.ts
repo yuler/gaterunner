@@ -11,8 +11,6 @@ export interface Mode {
   subjects: readonly Subject[];
   /** 是否上排行榜。 */
   board: boolean;
-  /** 幼儿模式：吸附车道，显示大号左右箭头。 */
-  lanes: boolean;
 }
 
 export const MODES: Record<ModeId, Mode> = {
@@ -23,7 +21,6 @@ export const MODES: Record<ModeId, Mode> = {
     tuning: { length: 1400, kid: true, speedStart: 8, speedEnd: 8 },
     subjects: ["all"],
     board: false,
-    lanes: true,
   },
   g4: {
     id: "g4",
@@ -32,7 +29,6 @@ export const MODES: Record<ModeId, Mode> = {
     tuning: { length: 2400, kid: false, speedStart: 12, speedEnd: 22 },
     subjects: ["math", "chinese", "english", "mixed"],
     board: true,
-    lanes: false,
   },
 };
 

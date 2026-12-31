@@ -133,7 +133,6 @@ export class Game {
       this.quizTotal = this.run.entities.filter((e) => e.kind === "gate").length;
       this.loop = new FixedLoop();
       this.idle = 0;
-      this.input.mode = mode.lanes ? "lanes" : "steer";
       this.input.clear();
       this.input.enabled = true;
       this.hud.clearHint();
@@ -152,7 +151,7 @@ export class Game {
         this.drain(this.run.distance);
       }
       this.ui.show(null);
-      this.ui.setHud(true, mode.lanes, !mode.lanes && this.touch);
+      this.ui.setHud(true, this.touch);
       const sig = this.flow.start();
       if (sig.type === "count") this.ui.setCountdown(sig.n);
       this.onRunStart();
@@ -244,6 +243,8 @@ export class Game {
       baseSpeed: this.mode.tuning.speedStart,
       shield: run?.shield ?? false,
       boosting: (run?.boostT ?? 0) > 0,
+      progress: run ? run.distance / run.tuning.length : 0,
+      combo: run?.combo ?? 0,
       entities: run?.entities ?? [],
     });
   }
@@ -344,7 +345,7 @@ export class Game {
     if (!q || !run || !this.flow.enterQuiz()) return;
     this.input.enabled = false;
     this.input.clear();
-    this.ui.setTouchControls(false, false);
+    this.ui.setTouchControls(false);
     this.world.setQuizFocus(true);
     this.setBanner("none");
     this.quizFastLeft = GATE_FAST_LIMIT;
@@ -402,7 +403,7 @@ export class Game {
     this.world.setQuizFocus(false);
     if (!this.flow.exitQuiz()) return;
     this.ui.show(null);
-    this.ui.setTouchControls(this.mode.lanes, !this.mode.lanes && this.touch);
+    this.ui.setTouchControls(this.touch);
     this.input.enabled = !this.run?.ended;
   }
 

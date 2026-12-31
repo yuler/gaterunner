@@ -91,6 +91,7 @@ async function start(): Promise<void> {
     modes: () => game.showMenu(),
     pause: () => game.pause(),
     stick: (x) => input.setStick(x),
+    jump: (down) => input.setJumpButton(down),
     toggleVoice: () => {
       saved.voice = !saved.voice;
       persist();
@@ -99,8 +100,11 @@ async function start(): Promise<void> {
   });
   ui.setVoice(saved.voice);
 
-  // ?touch=1 在电脑上也显示触屏摇杆和跳跃按钮，方便调试。
-  const touch = params.get("touch") === "1" || matchMedia("(pointer: coarse)").matches;
+  // 检测触屏能力（iPad 即使外接妙控键盘也能识别）；?touch=1 方便电脑端调试。
+  const touch =
+    params.get("touch") === "1" ||
+    matchMedia("(any-pointer: coarse)").matches ||
+    navigator.maxTouchPoints > 0;
   game = new Game(
     world,
     hud,
@@ -114,25 +118,6 @@ async function start(): Promise<void> {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) game.pause();
   });
-  const [leftBtn, rightBtn] = ui.arrowButtons();
-  // pointerdown 比 click 少 100ms 左右的延迟，小朋友按下去就有反应。
-  leftBtn.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    input.pushLane(-1);
-  });
-  rightBtn.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    input.pushLane(1);
-  });
-  const jumpBtn = ui.jumpButton();
-  jumpBtn.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    jumpBtn.setPointerCapture(e.pointerId);
-    input.setJumpButton(true);
-  });
-  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
-    jumpBtn.addEventListener(ev, () => input.setJumpButton(false));
-  }
 
   // ---------- 预热后进入主菜单 ----------
   await world.prewarm(await game.demoEntities());

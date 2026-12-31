@@ -271,17 +271,7 @@ export class Runner {
   }
 
   private lateral(input: RunInput): void {
-    let targetX = input.targetX;
-    if (this.tuning.kid) {
-      if (input.lane !== 0) {
-        const lane = Math.min(LANES - 1, Math.max(0, this.lane + input.lane));
-        if (lane !== this.lane) {
-          this.lane = lane;
-          this.events.push({ type: "laneChange", lane, dir: input.lane });
-        }
-      }
-      targetX = laneX(this.lane);
-    }
+    const targetX = input.targetX;
 
     let want: number;
     if (targetX !== null) {
@@ -314,7 +304,7 @@ export class Runner {
     if (pressed) this.jumpBuf = JUMP_BUFFER;
 
     this.coyote = this.grounded ? COYOTE : this.coyote - STEP;
-    if (!this.tuning.kid && this.jumpBuf > 0 && this.coyote > 0) {
+    if (this.jumpBuf > 0 && this.coyote > 0) {
       this.vy = JUMP_V;
       this.grounded = false;
       this.bouncing = false;

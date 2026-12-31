@@ -17,7 +17,6 @@ import {
   GATE_WRONG_STUMBLE_T,
   GRAVITY,
   JUMP_V,
-  LANES,
   laneX,
   PLAYER_HX,
   SIDE_SPEED,
@@ -106,10 +105,13 @@ describe("跳跃物理", () => {
     expect(types(after)).toContain("jump");
   });
 
-  test("幼儿模式不能跳", () => {
+  test("幼儿模式同样支持跳跃（与四年级手感一致）", () => {
     const r = runner([], { ...FLAT, kid: true });
-    expect(types(play(r, 1, hold({ jump: true })))).not.toContain("jump");
-    expect(r.y).toBe(0);
+    expect(types(play(r, 0.2, hold({ jump: true })))).toContain("jump");
+    expect(apex(runner([], { ...FLAT, kid: true }), jumpFor(0, 1))).toBeCloseTo(
+      (JUMP_V * JUMP_V) / (2 * GRAVITY),
+      1,
+    );
   });
 });
 
@@ -148,16 +150,11 @@ describe("横向移动", () => {
     expect(r.x).toBeCloseTo(3, 1);
   });
 
-  test("幼儿模式按一下换一条车道", () => {
+  test("幼儿模式支持连续横移（与四年级一致）", () => {
     const r = runner([], { ...FLAT, kid: true });
-    let first = true;
-    const ev = play(r, 1, () => {
-      const lane = first ? 1 : 0;
-      first = false;
-      return hold({ lane });
-    });
-    expect(types(ev)).toContain("laneChange");
-    expect(r.x).toBeCloseTo(laneX(LANES - 1), 2);
+    play(r, 0.5, hold({ steer: 1 }));
+    expect(r.vx).toBeCloseTo(SIDE_SPEED, 5);
+    expect(r.x).toBeGreaterThan(0);
   });
 });
 
