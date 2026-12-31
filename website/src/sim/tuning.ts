@@ -90,11 +90,37 @@ export const GATE_TRIGGER_DIST = 5.5;
 export const GATE_SAFE_BEFORE = 26;
 export const GATE_SAFE_AFTER = 28;
 
-// ---------- 道具 ----------
+// ---------- 道具与新机关 ----------
 export const MAGNET_T = 8;
 /** 磁铁吸附范围（横向和纵向半径）。 */
 export const MAGNET_R = 3.2;
+export const DOUBLE_T = 10;
+export const ROCKET_T = 3.5;
+export const ROCKET_MULT = 1.7;
+export const ROCKET_GRACE_T = 0.6;
+export const ROCKET_SMASH_POINTS = 15;
+export const ROCKET_SMASH_STARS = 2;
+export const FEATHER_T = 10;
+/** 羽毛滑翔时的最大下落速度（m/s，向下为负）。 */
+export const FEATHER_MAX_FALL = -2.6;
+export const BIGSTAR_POINTS = 50;
+export const BIGSTAR_STARS = 5;
+export const CHEST_POINTS = 30;
+export const CHEST_STARS = 10;
+export const RING_POINTS = 25;
+export const RING_BOOST_T = 1.8;
+
+/** 间歇落雷周期（秒）：0..2.0 安全，2.0..2.7 预警，2.7..3.2 落雷。 */
+export const LIGHTNING_CYCLE = 3.2;
+export const LIGHTNING_WARN_START = 2.0;
+export const LIGHTNING_STRIKE_START = 2.7;
 
 export function comboMult(combo: number): number {
   return Math.min(MAX_COMBO_MULT, 1 + Math.floor(combo / COMBO_STEP) * 0.5);
+}
+
+/** 答题星门槛：约 75%（3 题对≥2，4 题对≥3，5 题对≥4，6 题对≥5）。 */
+export function quizStarRequired(total: number): number {
+  if (total <= 0) return 0;
+  return Math.max(1, Math.round(total * 0.75));
 }

@@ -3,22 +3,29 @@ import type { World } from "../gfx/world.ts";
 import type { Hud } from "../hud.ts";
 import type { Input } from "../input.ts";
 import { loadContent } from "../questions/index.ts";
-import type { Entity } from "../sim/entities.ts";
+import { type Entity, POWER_NAMES } from "../sim/entities.ts";
+import {
+  getLevel,
+  LEVELS,
+  type LevelDef,
+  type LevelId,
+  levelTuning,
+  rateLevel,
+} from "../sim/levels.ts";
 import { FixedLoop } from "../sim/loop.ts";
 import { NO_INPUT, type RunEvent, Runner } from "../sim/runner.ts";
 import { GATE_FAST_BONUS, GATE_FAST_LIMIT, GATE_FAST_STARS, GATE_POINTS } from "../sim/tuning.ts";
-import { recordBest, saved } from "../store.ts";
+import {
+  levelProgress,
+  recordBest,
+  recordLevelResult,
+  saved,
+  totalStarsForMode,
+  unlockedLevel,
+} from "../store.ts";
 import type { Ui } from "../ui.ts";
 import { Flow } from "./flow.ts";
-import {
-  bestKey,
-  MODES,
-  type Mode,
-  type ModeId,
-  SUBJECT_NAMES,
-  type Subject,
-  stars,
-} from "./modes.ts";
+import { bestKey, MODES, type Mode, type ModeId, SUBJECT_NAMES, type Subject } from "./modes.ts";
 
 /** 菜单和结算页背景的缓慢滚动速度（米/秒）。 */
 const IDLE_SPEED = 5;
@@ -54,6 +61,7 @@ export class Game {
   private loop = new FixedLoop();
   private mode: Mode = MODES.g4;
   private subject: Subject = "mixed";
+  private level: LevelDef = LEVELS[0] as LevelDef;
   /** 不在跑局时背景继续滚动的额外里程。 */
   private idle = 0;
   private starting = false;
@@ -75,10 +83,11 @@ export class Game {
     private readonly touch: boolean,
   ) {}
 
-  /** 预热用：生成一条赛道，保证每类道具的着色器都编译到。 */
+  /** 预热用：生成全道具赛道，保证每类道具的着色器都编译到。 */
   async demoEntities(): Promise<readonly Entity[]> {
     const content = await loadContent("g4", "mixed");
-    const demo = new Runner({ seed: 1, tuning: MODES.g4.tuning, content });
+    const lvl = LEVELS[LEVELS.length - 1] as LevelDef;
+    const demo = new Runner({ seed: lvl.seed, tuning: levelTuning(lvl, false), content });
     const kinds = new Set<string>();
     const pick: Entity[] = [];
     for (const e of demo.entities) {
@@ -92,6 +101,7 @@ export class Game {
   showMenu(): void {
     this.flow.toMenu();
     this.world.setQuizFocus(false);
+    this.world.setTheme((LEVELS[0] as LevelDef).theme);
     this.quizFastLeft = 0;
     this.quizCloseLeft = 0;
     this.input.enabled = false;
@@ -102,34 +112,88 @@ export class Game {
 
   pickMode(id: ModeId): void {
     const mode = MODES[id];
-    if (mode.subjects.length === 1) void this.start(mode, mode.subjects[0] as Subject);
-    else {
-      this.mode = mode;
+    this.mode = mode;
+    if (mode.subjects.length === 1) {
+      this.subject = mode.subjects[0] as Subject;
+      this.showLevels();
+    } else {
       this.ui.show("subjects");
     }
   }
 
   pickSubject(subject: Subject): void {
-    void this.start(this.mode, subject);
+    this.subject = subject;
+    this.showLevels();
   }
 
-  async start(mode: Mode, subject: Subject): Promise<void> {
+  showLevels(): void {
+    this.flow.toMenu();
+    this.world.setQuizFocus(false);
+    this.input.enabled = false;
+    this.ui.setHud(false);
+    this.ui.setCountdown(null);
+    const maxUnlocked = unlockedLevel(this.mode.id);
+    const cards = LEVELS.map((level) => {
+      const prog = levelProgress(this.mode.id, level.id);
+      return {
+        level,
+        unlocked: level.id <= maxUnlocked,
+        stars: prog?.stars ?? 0,
+        bestScore: prog?.bestScore ?? 0,
+      };
+    });
+    const title =
+      this.mode.id === "kid"
+        ? "幼儿启蒙 · 选关"
+        : `${this.mode.name} · ${SUBJECT_NAMES[this.subject]}`;
+    this.ui.showLevels(
+      title,
+      totalStarsForMode(this.mode.id, LEVELS.length),
+      LEVELS.length * 3,
+      cards,
+    );
+  }
+
+  levelsBack(): void {
+    if (this.mode.subjects.length === 1) this.showMenu();
+    else this.ui.show("subjects");
+  }
+
+  pickLevel(id: LevelId): void {
+    const level = getLevel(id);
+    void this.start(this.mode, this.subject, level);
+  }
+
+  nextLevel(): void {
+    if (this.level.id >= LEVELS.length) {
+      this.showLevels();
+      return;
+    }
+    void this.start(this.mode, this.subject, getLevel(this.level.id + 1));
+  }
+
+  async start(mode: Mode, subject: Subject, level: LevelDef = this.level): Promise<void> {
     if (this.starting) return;
     this.starting = true;
     try {
       const content = await loadContent(mode.id, subject);
       this.mode = mode;
       this.subject = subject;
+      this.level = level;
       this.world.newRun();
+      this.world.setTheme(level.theme);
       this.world.setQuizFocus(false);
       this.gatesShown.length = 0;
       this.quizFastLeft = 0;
       this.quizCloseLeft = 0;
-      // ?seed=123 可以复现同一条赛道，方便反馈问题和调手感。
-      const fixed = Number(new URLSearchParams(location.search).get("seed"));
-      const seed = fixed > 0 ? fixed >>> 0 : (Date.now() ^ (Math.random() * 0x7fffffff)) >>> 0;
-      console.info(`[gaterunner] seed=${seed}`);
-      this.run = new Runner({ seed, tuning: mode.tuning, content });
+      const params = new URLSearchParams(location.search);
+      // 地形默认用关卡固定种子（?seed=123 可覆盖），题目每次用随机种子抽新题。
+      const fixed = Number(params.get("seed"));
+      const seed = fixed > 0 ? fixed >>> 0 : level.seed;
+      const quizSeed = fixed > 0 ? seed : (Date.now() ^ (Math.random() * 0x7fffffff)) >>> 0;
+      console.info(`[gaterunner] level=${level.id} seed=${seed} quizSeed=${quizSeed}`);
+      const tuning = levelTuning(level, mode.id === "kid");
+      this.run = new Runner({ seed, quizSeed, tuning, content });
       this.quizTotal = this.run.entities.filter((e) => e.kind === "gate").length;
       this.loop = new FixedLoop();
       this.idle = 0;
@@ -137,14 +201,18 @@ export class Game {
       this.input.enabled = true;
       this.hud.clearHint();
       this.hud.setScore(0, 0, 0);
+      this.hud.setBigStars(0, this.run.bigStarsTotal);
       this.hud.setProgress(0);
       this.hud.setSegment(null);
-      this.setBanner("none");
+      this.hud.setPowers({ magnet: 0, shield: false, double: 0, rocket: 0, feather: 0 });
+      this.setBanner("info", `第 ${level.id} 关 · ${level.name}`);
+      const firstTip = level.newFeatures[0];
+      if (firstTip) this.hud.showHint(`${firstTip.name}：${firstTip.tip}`, 3.4);
       this.drain(0);
       // ?skip=800 开局直接快进到 800 米处，用来检查后面的道具和调手感。
-      const skip = Number(new URLSearchParams(location.search).get("skip"));
+      const skip = Number(params.get("skip"));
       if (skip > 0) {
-        while (this.run.distance < Math.min(skip, mode.tuning.length - 30)) {
+        while (this.run.distance < Math.min(skip, tuning.length - 30)) {
           if (this.run.activeGate) this.run.answerGate(this.run.activeGate.q?.correct ?? 0, false);
           this.run.step(NO_INPUT);
         }
@@ -161,7 +229,7 @@ export class Game {
   }
 
   restart(): void {
-    void this.start(this.mode, this.subject);
+    void this.start(this.mode, this.subject, this.level);
   }
 
   pause(): void {
@@ -192,6 +260,7 @@ export class Game {
       if (s.type === "count") this.ui.setCountdown(s.n);
       else if (s.type === "go") {
         this.ui.setCountdown(0);
+        if (this.banner === "info") this.setBanner("none");
         setTimeout(() => {
           if (this.flow.phase !== "countdown") this.ui.setCountdown(null);
         }, 500);
@@ -216,8 +285,15 @@ export class Game {
     if (run) {
       this.drain(distance);
       this.hud.setScore(run.stars, run.score, run.combo);
+      this.hud.setBigStars(run.bigStars, run.bigStarsTotal);
       this.hud.setProgress(run.distance / run.tuning.length);
-      this.hud.setPowers(run.magnetT, run.shield);
+      this.hud.setPowers({
+        magnet: run.magnetT,
+        shield: run.shield,
+        double: run.doubleT,
+        rocket: run.rocketT,
+        feather: run.featherT,
+      });
       const seg = run.segment;
       this.hud.setSegment(seg ? 1 - (run.distance - seg.start) / (seg.end - seg.start) : null);
       // 回收身后的大门槽位。
@@ -234,15 +310,19 @@ export class Game {
     this.world.render({
       dt,
       time,
+      simTime: run ? run.time : 0,
       distance,
       x: run ? lerp(run.prevX, run.x, a) : 0,
       y: run ? lerp(run.prevY, run.y, a) : 0,
       vy: run?.vy ?? 0,
       grounded: run?.grounded ?? true,
       speed: run && this.flow.simulating ? run.speed : moving ? IDLE_SPEED : 0,
-      baseSpeed: this.mode.tuning.speedStart,
+      baseSpeed: run?.tuning.speedStart ?? this.mode.tuning.speedStart,
       shield: run?.shield ?? false,
       boosting: (run?.boostT ?? 0) > 0,
+      rocket: (run?.rocketT ?? 0) > 0,
+      feather: (run?.featherT ?? 0) > 0,
+      gliding: run?.gliding ?? false,
       progress: run ? run.distance / run.tuning.length : 0,
       combo: run?.combo ?? 0,
       entities: run?.entities ?? [],
@@ -267,6 +347,27 @@ export class Game {
       case "star":
         w.star(e.e, distance, e.combo);
         sfx?.star(e.combo);
+        break;
+      case "bigStar":
+        w.bigStar(e.e, distance);
+        sfx?.bigStar();
+        this.hud.showHint(`收集大金星 ${e.count} / ${this.run?.bigStarsTotal ?? 3} ★`, 1.4);
+        break;
+      case "chest":
+        w.chest(e.e, distance);
+        sfx?.chest();
+        this.hud.showHint(
+          e.reward ? `神秘宝箱！+10★ · 获得${POWER_NAMES[e.reward]}` : "神秘宝箱！+10★",
+          1.5,
+        );
+        break;
+      case "ring":
+        w.ring(e.e, distance);
+        sfx?.ring();
+        break;
+      case "smash":
+        w.smash(e.e, distance);
+        sfx?.smash();
         break;
       case "jump":
         sfx?.jump();
@@ -294,6 +395,7 @@ export class Game {
       case "power":
         w.power(e.e, distance);
         sfx?.power();
+        this.hud.showHint(`获得${POWER_NAMES[e.power]}！`, 1.2);
         break;
       case "bubbleGood":
         w.bubbleGood(e.e, distance);
@@ -413,16 +515,34 @@ export class Game {
     this.ui.setHud(false);
     const gatesOk = run.gateAnswers.filter((g) => g.ok).length;
     const gatesTotal = run.gateAnswers.length;
-    const record = recordBest(bestKey(this.mode.id, this.subject), {
+    const rating = rateLevel({
+      cleared: true,
+      gatesOk,
+      gatesTotal,
+      bigStars: run.bigStars,
+      bigStarsTotal: run.bigStarsTotal,
+    });
+    recordBest(bestKey(this.mode.id, this.subject), {
       score: run.score,
       correct: gatesOk,
       total: gatesTotal,
     });
-    const title =
-      this.mode.id === "kid" ? "跑完啦！" : `${this.mode.name} · ${SUBJECT_NAMES[this.subject]}`;
+    const { record, newlyUnlocked } = recordLevelResult(
+      this.mode.id,
+      this.level.id,
+      LEVELS.length,
+      {
+        score: run.score,
+        stars: rating.stars,
+        cleared: rating.cleared,
+        quizOk: rating.quizOk,
+        allBigStars: rating.allBigStars,
+      },
+    );
+    const title = `第 ${this.level.id} 关 · ${this.level.name}`;
     this.ui.showResults({
       title,
-      rating: this.mode.id === "kid" ? stars(gatesOk, gatesTotal) : null,
+      rating: rating.stars,
       score: run.score,
       stars: run.stars,
       gatesOk,
@@ -431,6 +551,16 @@ export class Game {
       maxCombo: run.maxCombo,
       seconds: run.time,
       record,
+      newlyUnlocked,
+      hasNextLevel: this.level.id < LEVELS.length,
+      criteria: [
+        { label: "跑过终点拱门", ok: rating.cleared },
+        {
+          label: `答题达标（${gatesOk} / ${gatesTotal}，需 ≥ ${rating.quizRequired}）`,
+          ok: rating.quizOk,
+        },
+        { label: `收集大金星（${run.bigStars} / ${run.bigStarsTotal}）`, ok: rating.allBigStars },
+      ],
       review: run.gateAnswers
         .filter((g) => !g.ok)
         .map((g) => ({

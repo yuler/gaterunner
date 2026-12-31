@@ -1,8 +1,10 @@
 import {
   AdditiveBlending,
+  BoxGeometry,
   type BufferGeometry,
   CanvasTexture,
   Color,
+  CylinderGeometry,
   DoubleSide,
   DynamicDrawUsage,
   ExtrudeGeometry,
@@ -15,6 +17,7 @@ import {
   MeshStandardMaterial,
   PlaneGeometry,
   Quaternion,
+  RingGeometry,
   ShaderMaterial,
   Shape,
   SRGBColorSpace,
@@ -22,7 +25,7 @@ import {
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { type Entity, endOf, startOf } from "../sim/entities.ts";
+import { type Entity, endOf, lightningState, patrolX, startOf } from "../sim/entities.ts";
 import { FONT_STACK } from "./gates.ts";
 
 /** 画面里显示前方多远、身后多远的物体。 */
@@ -62,6 +65,23 @@ function starGeometry(): BufferGeometry {
   });
   g.center();
   return g;
+}
+
+function chestGeometry(): BufferGeometry {
+  const body = new BoxGeometry(1.3, 0.72, 0.96).translate(0, 0.36, 0);
+  const lid = new CylinderGeometry(0.48, 0.48, 1.32, 10, 1, false, 0, Math.PI)
+    .rotateZ(Math.PI / 2)
+    .translate(0, 0.72, 0);
+  const clasp = new BoxGeometry(0.24, 0.28, 1.04).translate(0, 0.68, 0);
+  return mergeGeometries([body, lid, clasp]);
+}
+
+function platformGeometry(): BufferGeometry {
+  // 单位尺寸云平台（缩放为 e.hx*2, e.h, e.hs*2）。
+  const deck = new BoxGeometry(0.92, 0.85, 0.96).translate(0, 0.5, 0);
+  const lipL = new BoxGeometry(0.12, 0.6, 0.98).translate(-0.46, 0.48, 0);
+  const lipR = new BoxGeometry(0.12, 0.6, 0.98).translate(0.46, 0.48, 0);
+  return mergeGeometries([deck, lipL, lipR]);
 }
 
 const RAINBOW = /* glsl */ `
@@ -160,15 +180,21 @@ void main() {
 `;
 
 /**
- * 赛道上所有道具的画面：每类一个 InstancedMesh（星星、乌云墩、雷雨云、弹弹云、
- * 彩虹桥、风、道具泡泡、答案泡泡），加一个终点彩虹拱门。每帧只摆放视野内的物体。
+ * 赛道上所有道具的画面：每类一个 InstancedMesh，每帧只摆放视野内的物体。
  */
 export class Props {
   private readonly stars: InstancedMesh;
+  private readonly bigStars: InstancedMesh;
+  private readonly chests: InstancedMesh;
   private readonly blocks: InstancedMesh;
   private readonly storms: InstancedMesh;
+  private readonly patrols: InstancedMesh;
   private readonly stormMat: MeshStandardMaterial;
   private readonly bouncers: InstancedMesh;
+  private readonly rings: InstancedMesh;
+  private readonly platforms: InstancedMesh;
+  private readonly lightningZones: InstancedMesh;
+  private readonly lightningBolts: InstancedMesh;
   private readonly rainbows: InstancedMesh<PlaneGeometry, ShaderMaterial>;
   private readonly streaks: InstancedMesh<PlaneGeometry, ShaderMaterial>;
   private readonly streakAlpha: InstancedBufferAttribute;
@@ -192,17 +218,43 @@ export class Props {
       return mesh;
     };
 
+    const starGeo = starGeometry();
     this.stars = add(
       new InstancedMesh(
-        starGeometry(),
+        starGeo,
         new MeshStandardMaterial({
-          // AgX 会把高亮颜色洗淡，所以底色和自发光都偏深、偏橙。
           color: new Color(1.0, 0.55, 0.02),
           emissive: new Color(1.3, 0.55, 0.0),
           roughness: 0.3,
           metalness: 0.5,
         }),
         512,
+      ),
+    );
+
+    this.bigStars = add(
+      new InstancedMesh(
+        starGeo,
+        new MeshStandardMaterial({
+          color: new Color(1.0, 0.82, 0.12),
+          emissive: new Color(2.4, 1.45, 0.15),
+          roughness: 0.2,
+          metalness: 0.65,
+        }),
+        8,
+      ),
+    );
+
+    this.chests = add(
+      new InstancedMesh(
+        chestGeometry(),
+        new MeshStandardMaterial({
+          color: new Color(0.95, 0.36, 0.48),
+          emissive: new Color(1.1, 0.45, 0.18),
+          roughness: 0.35,
+          metalness: 0.4,
+        }),
+        16,
       ),
     );
 
@@ -242,6 +294,26 @@ export class Props {
       ),
     );
 
+    // 巡逻乌云：带紫红微光的活跃云团，视觉上与静态雷雨云明显区分。
+    this.patrols = add(
+      new InstancedMesh(
+        puffs([
+          [0.78, 0, 1.5, 0],
+          [0.68, -0.7, 1.35, 0.1],
+          [0.68, 0.7, 1.35, -0.1],
+          [0.55, 0, 2.05, 0],
+          [0.48, 0, 0.75, 0],
+        ]),
+        new MeshStandardMaterial({
+          color: new Color(0.32, 0.16, 0.44),
+          emissive: new Color(0.85, 0.25, 0.65),
+          emissiveIntensity: 0.65,
+          roughness: 0.85,
+        }),
+        24,
+      ),
+    );
+
     const pad = new IcosahedronGeometry(1, 2).scale(1.05, 0.32, 1.05).translate(0, 0.28, 0);
     this.bouncers = add(
       new InstancedMesh(
@@ -254,6 +326,67 @@ export class Props {
         32,
       ),
     );
+
+    // 加速光环：青金高亮圆环。
+    this.rings = add(
+      new InstancedMesh(
+        new TorusGeometry(1.35, 0.15, 12, 32),
+        new MeshStandardMaterial({
+          color: new Color(0.3, 0.95, 1.0),
+          emissive: new Color(0.55, 1.8, 2.2),
+          roughness: 0.25,
+          metalness: 0.3,
+        }),
+        24,
+      ),
+    );
+
+    // 高空云平台：柔和发光的悬浮云道。
+    this.platforms = add(
+      new InstancedMesh(
+        platformGeometry(),
+        new MeshStandardMaterial({
+          color: new Color(0.95, 0.94, 1.0),
+          emissive: new Color(0.42, 0.48, 0.78),
+          roughness: 0.45,
+        }),
+        24,
+      ),
+    );
+
+    // 间歇落雷：地面预警环 + 落雷光柱。
+    const zoneGeo = new RingGeometry(0.75, 1.2, 24).rotateX(-Math.PI / 2);
+    this.lightningZones = add(
+      new InstancedMesh(
+        zoneGeo,
+        new MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.85,
+          side: DoubleSide,
+          depthWrite: false,
+        }),
+        24,
+      ),
+    );
+    this.lightningZones.setColorAt(0, col.setRGB(1, 1, 1));
+    this.lightningZones.renderOrder = 2;
+
+    const boltGeo = new CylinderGeometry(0.22, 0.42, 6.2, 8).translate(0, 3.1, 0);
+    this.lightningBolts = add(
+      new InstancedMesh(
+        boltGeo,
+        new MeshBasicMaterial({
+          color: new Color(1.8, 1.9, 3.2),
+          transparent: true,
+          opacity: 0.9,
+          blending: AdditiveBlending,
+          depthWrite: false,
+        }),
+        24,
+      ),
+    );
+    this.lightningBolts.renderOrder = 3;
 
     const strip = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     this.rainbows = add(
@@ -296,10 +429,10 @@ export class Props {
         new MeshBasicMaterial({
           color: 0xffffff,
           transparent: true,
-          opacity: 0.7,
+          opacity: 0.78,
           depthWrite: false,
         }),
-        16,
+        24,
       ),
     );
     this.powers.setColorAt(0, col.setRGB(1, 1, 1));
@@ -354,11 +487,24 @@ export class Props {
     this.bounceAt.set(e.id, time);
   }
 
-  update(entities: readonly Entity[], distance: number, time: number, dt: number): void {
+  update(
+    entities: readonly Entity[],
+    distance: number,
+    time: number,
+    simTime: number,
+    dt: number,
+  ): void {
     let ns = 0;
+    let nbs = 0;
+    let nch = 0;
     let nb = 0;
     let nst = 0;
+    let npa = 0;
     let nbo = 0;
+    let nri = 0;
+    let npl = 0;
+    let nlz = 0;
+    let nlb = 0;
     let nr = 0;
     let nw = 0;
     let np = 0;
@@ -369,7 +515,7 @@ export class Props {
     // 二分找到第一个可能可见的物体。
     let lo = 0;
     let hi = entities.length;
-    const from = distance - VIEW_BEHIND - 80; // 长物体（彩虹、风）的起点可能更早
+    const from = distance - VIEW_BEHIND - 80;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
       if (startOf(entities[mid] as Entity) < from) lo = mid + 1;
@@ -391,6 +537,26 @@ export class Props {
           this.stars.setMatrixAt(ns++, m);
           break;
         }
+        case "bigstar": {
+          if (!e.live || nbs >= 8) break;
+          const pulse = 1.9 + Math.sin(time * 4 + e.id) * 0.14;
+          p.set(e.x, e.y + 0.85 + Math.sin(time * 2.5 + e.id) * 0.16, z);
+          q.setFromAxisAngle(up, time * 2.2 + e.id);
+          sc.setScalar(pulse);
+          m.compose(p, q, sc);
+          this.bigStars.setMatrixAt(nbs++, m);
+          break;
+        }
+        case "chest": {
+          if (!e.live || nch >= 16) break;
+          const bob = Math.sin(time * 3.5 + e.id) * 0.08;
+          p.set(e.x, e.y + bob, z);
+          q.setFromAxisAngle(up, Math.sin(time * 2 + e.id) * 0.18);
+          sc.setScalar(1);
+          m.compose(p, q, sc);
+          this.chests.setMatrixAt(nch++, m);
+          break;
+        }
         case "block":
           if (!e.live || nb >= 64) break;
           this.place(this.blocks, nb++, e.x, 0, z, 1, 1, 1, e.id);
@@ -399,10 +565,39 @@ export class Props {
           if (!e.live || nst >= 48) break;
           this.place(this.storms, nst++, e.x, 0, z, 1.25, 1, 1.1, e.id);
           break;
+        case "patrol": {
+          if (!e.live || npa >= 24) break;
+          const px = patrolX(e, simTime);
+          const hover = Math.sin(time * 4 + e.id) * 0.12;
+          this.place(this.patrols, npa++, px, hover, z, 1.15, 1.05, 1.05, e.id * 0.3);
+          break;
+        }
+        case "lightning": {
+          if (!e.live || nlz >= 24) break;
+          const ls = lightningState(e, simTime);
+          p.set(e.x, 0.04, z);
+          q.identity();
+          const pulse = ls.state === "warn" ? 1 + Math.sin(time * 28) * 0.12 : 1;
+          sc.set(pulse, 1, pulse);
+          m.compose(p, q, sc);
+          this.lightningZones.setMatrixAt(nlz, m);
+          if (ls.state === "strike") col.setRGB(2.2, 1.8, 3.0);
+          else if (ls.state === "warn") col.setRGB(2.6, 1.8, 0.25);
+          else col.setRGB(0.45, 0.55, 0.9);
+          this.lightningZones.setColorAt(nlz++, col);
+
+          if (ls.state === "strike" && nlb < 24) {
+            p.set(e.x, 0, z);
+            q.setFromAxisAngle(up, time * 18 + e.id);
+            sc.set(1 + Math.sin(time * 40) * 0.2, 1, 1 + Math.cos(time * 40) * 0.2);
+            m.compose(p, q, sc);
+            this.lightningBolts.setMatrixAt(nlb++, m);
+          }
+          break;
+        }
         case "bouncer": {
           if (nbo >= 32) break;
           const t = time - (this.bounceAt.get(e.id) ?? -10);
-          // 被踩后压扁再回弹的阻尼振动。
           const squash = t < 0.6 ? Math.exp(-t * 7) * Math.cos(t * 28) * 0.45 : 0;
           this.place(
             this.bouncers,
@@ -417,6 +612,24 @@ export class Props {
           );
           break;
         }
+        case "ring": {
+          if (!e.live || nri >= 24) break;
+          p.set(e.x, e.y + 1.35 + Math.sin(time * 3 + e.id) * 0.08, z);
+          q.setFromAxisAngle(up, Math.sin(time * 1.5 + e.id) * 0.14);
+          sc.setScalar(1);
+          m.compose(p, q, sc);
+          this.rings.setMatrixAt(nri++, m);
+          break;
+        }
+        case "platform": {
+          if (!e.live || npl >= 24) break;
+          p.set(e.x, e.y, z);
+          q.identity();
+          sc.set(e.hx * 2, e.h, e.hs * 2);
+          m.compose(p, q, sc);
+          this.platforms.setMatrixAt(npl++, m);
+          break;
+        }
         case "rainbow":
           if (nr >= 16) break;
           p.set(e.x, 0.03, z);
@@ -429,10 +642,35 @@ export class Props {
           nw = this.windStreaks(e, z, time, nw);
           break;
         case "power":
-          if (!e.live || np >= 16) break;
-          this.place(this.powers, np, e.x, e.y + 0.6 + Math.sin(time * 4) * 0.1, z, 1, 1, 1, 0);
-          if (e.power === "magnet") col.setRGB(2.2, 0.5, 0.6);
-          else col.setRGB(0.5, 1.6, 2.4);
+          if (!e.live || np >= 24) break;
+          this.place(
+            this.powers,
+            np,
+            e.x,
+            e.y + 0.6 + Math.sin(time * 4 + e.id) * 0.1,
+            z,
+            1,
+            1,
+            1,
+            0,
+          );
+          switch (e.power) {
+            case "magnet":
+              col.setRGB(2.2, 0.45, 0.6);
+              break;
+            case "double":
+              col.setRGB(2.4, 1.85, 0.25);
+              break;
+            case "rocket":
+              col.setRGB(2.6, 0.72, 0.2);
+              break;
+            case "feather":
+              col.setRGB(0.55, 2.2, 1.25);
+              break;
+            default:
+              col.setRGB(0.45, 1.6, 2.4);
+              break;
+          }
           this.powers.setColorAt(np++, col);
           break;
         case "bubble": {
@@ -472,9 +710,16 @@ export class Props {
 
     const counts: [InstancedMesh, number][] = [
       [this.stars, ns],
+      [this.bigStars, nbs],
+      [this.chests, nch],
       [this.blocks, nb],
       [this.storms, nst],
+      [this.patrols, npa],
       [this.bouncers, nbo],
+      [this.rings, nri],
+      [this.platforms, npl],
+      [this.lightningZones, nlz],
+      [this.lightningBolts, nlb],
       [this.rainbows, nr],
       [this.streaks, nw],
       [this.powers, np],
@@ -486,6 +731,7 @@ export class Props {
       mesh.instanceMatrix.needsUpdate = true;
     }
     if (this.powers.instanceColor) this.powers.instanceColor.needsUpdate = true;
+    if (this.lightningZones.instanceColor) this.lightningZones.instanceColor.needsUpdate = true;
     this.streakAlpha.needsUpdate = true;
     this.bubbleCell.needsUpdate = true;
     if (atlasDirty) this.atlas.needsUpdate = true;

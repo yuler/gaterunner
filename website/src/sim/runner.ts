@@ -1,17 +1,24 @@
 import { type Box, overlaps, swept } from "./aabb.ts";
 import type { Content, Question } from "./content.ts";
 import { buildCourse, type Course, type Segment } from "./course.ts";
-import { type Entity, endOf, type Power, startOf } from "./entities.ts";
-import { mulberry32, type Rand } from "./rng.ts";
+import { type Entity, endOf, lightningState, type Power, patrolX, startOf } from "./entities.ts";
+import { mulberry32, type Rand, randInt } from "./rng.ts";
 import {
   AIR_CONTROL,
+  BIGSTAR_POINTS,
+  BIGSTAR_STARS,
   BOOST_MULT,
   BOUNCE_V,
   BUBBLE_POINTS,
+  CHEST_POINTS,
+  CHEST_STARS,
   COYOTE,
   CUT_MULT,
   comboMult,
+  DOUBLE_T,
   FALL_MULT,
+  FEATHER_MAX_FALL,
+  FEATHER_T,
   FOLLOW_GAIN,
   FOLLOW_MAX,
   GATE_BOOST_T,
@@ -32,6 +39,13 @@ import {
   PLAYER_HS,
   PLAYER_HX,
   RAINBOW_LINGER,
+  RING_BOOST_T,
+  RING_POINTS,
+  ROCKET_GRACE_T,
+  ROCKET_MULT,
+  ROCKET_SMASH_POINTS,
+  ROCKET_SMASH_STARS,
+  ROCKET_T,
   SIDE_ACC,
   SIDE_BRAKE,
   SIDE_SPEED,
@@ -45,12 +59,18 @@ import {
   WIND_PUSH,
 } from "./tuning.ts";
 
-/** 一局的参数，由模式给出。 */
+/** 一局的参数，由模式或关卡给出。 */
 export interface RunTuning {
   length: number;
   kid: boolean;
   speedStart: number;
   speedEnd: number;
+  gates?: number;
+  maxChunkLevel?: 0 | 1 | 2;
+  tags?: readonly string[];
+  featuredTags?: readonly string[];
+  powers?: readonly Power[];
+  bigStars?: number;
 }
 
 export interface RunInput {
@@ -58,7 +78,7 @@ export interface RunInput {
   steer: number;
   /** 触屏拖动给出的目标横坐标；没有拖动时为 null。 */
   targetX: number | null;
-  /** 跳跃键是否按住（起跳看按下沿，小跳看松开）。 */
+  /** 跳跃键是否按住（起跳看按下沿，小跳看松开，羽毛滑翔看持续按住）。 */
   jump: boolean;
   /** 幼儿模式的换道指令。 */
   lane: -1 | 0 | 1;
@@ -66,10 +86,14 @@ export interface RunInput {
 
 export const NO_INPUT: RunInput = { steer: 0, targetX: null, jump: false, lane: 0 };
 
-export type HitKind = "block" | "storm";
+export type HitKind = "block" | "storm" | "patrol" | "lightning";
 
 export type RunEvent =
   | { type: "star"; e: Entity; combo: number }
+  | { type: "bigStar"; e: Entity; count: number }
+  | { type: "chest"; e: Entity; reward?: Power }
+  | { type: "ring"; e: Entity }
+  | { type: "smash"; e: Entity }
   | { type: "jump" }
   | { type: "land"; impact: number }
   | { type: "bounce"; e: Entity }
@@ -126,10 +150,15 @@ export class Runner {
   prevY = 0;
   vy = 0;
   grounded = true;
+  gliding = false;
   lane = 1;
 
   score = 0;
   stars = 0;
+  bigStars = 0;
+  readonly bigStarsTotal: number;
+  chests = 0;
+  rings = 0;
   combo = 0;
   maxCombo = 0;
   bubblesOk = 0;
@@ -142,6 +171,10 @@ export class Runner {
   stumbleT = 0;
   boostT = 0;
   magnetT = 0;
+  doubleT = 0;
+  rocketT = 0;
+  graceT = 0;
+  featherT = 0;
   shield = false;
   /** 当前所在的题目段，不在题目段时为 null。 */
   segment: Segment | null = null;
@@ -163,9 +196,16 @@ export class Runner {
   private segCursor = 0;
 
   /** course：测试时可以直接给一条手工赛道，否则按种子生成。 */
-  constructor(opts: { seed: number; tuning: RunTuning; content: Content; course?: Course }) {
+  constructor(opts: {
+    seed: number;
+    quizSeed?: number;
+    tuning: RunTuning;
+    content: Content;
+    course?: Course;
+  }) {
     this.tuning = opts.tuning;
     this.rand = mulberry32(opts.seed);
+    const quizRand = opts.quizSeed !== undefined ? mulberry32(opts.quizSeed) : this.rand;
     this.speed = opts.tuning.speedStart;
     const t = opts.tuning;
     this.course =
@@ -175,7 +215,15 @@ export class Runner {
         kid: t.kid,
         speedAt: (s) => this.cruiseAt(s),
         content: opts.content,
+        gates: t.gates,
+        maxChunkLevel: t.maxChunkLevel,
+        tags: t.tags,
+        featuredTags: t.featuredTags,
+        powers: t.powers,
+        bigStars: t.bigStars,
+        quizRand,
       });
+    this.bigStarsTotal = this.course.entities.filter((e) => e.kind === "bigstar").length;
     this.lane = Math.floor(LANES / 2);
     this.x = this.prevX = laneX(this.lane);
   }
@@ -186,6 +234,16 @@ export class Runner {
 
   get entities(): readonly Entity[] {
     return this.course.entities;
+  }
+
+  private get scoreMult(): number {
+    return this.doubleT > 0 ? 2 : 1;
+  }
+
+  private get rewardPool(): readonly Power[] {
+    const base = this.tuning.powers ?? ["magnet", "shield"];
+    const pool = this.tuning.kid ? base.filter((p) => p !== "feather") : base;
+    return pool.length > 0 ? pool : ["magnet", "shield"];
   }
 
   /** 里程 s 处的巡航速度：从起始速度线性升到终点速度。 */
@@ -216,9 +274,17 @@ export class Runner {
     this.collide();
     this.notices();
 
+    const wasRocket = this.rocketT > 0;
     this.stumbleT = Math.max(0, this.stumbleT - STEP);
     this.boostT = Math.max(0, this.boostT - STEP);
     this.magnetT = Math.max(0, this.magnetT - STEP);
+    this.doubleT = Math.max(0, this.doubleT - STEP);
+    this.rocketT = Math.max(0, this.rocketT - STEP);
+    this.graceT = Math.max(0, this.graceT - STEP);
+    this.featherT = Math.max(0, this.featherT - STEP);
+    if (wasRocket && this.rocketT === 0) {
+      this.graceT = Math.max(this.graceT, ROCKET_GRACE_T);
+    }
     this.tick++;
   }
 
@@ -227,6 +293,7 @@ export class Runner {
     this.prevDistance = this.distance;
     this.prevX = this.x;
     this.prevY = this.y;
+    this.gliding = false;
     this.speed += (4 - this.speed) * Math.min(1, 2 * STEP);
     this.distance += this.speed * STEP;
     this.vx *= 0.9;
@@ -244,8 +311,12 @@ export class Runner {
 
   private forward(): void {
     let target = this.cruiseAt(this.distance);
-    if (this.boostT > 0) target *= BOOST_MULT;
-    if (this.stumbleT > 0) target *= STUMBLE_MULT;
+    if (this.rocketT > 0) {
+      target *= ROCKET_MULT;
+    } else {
+      if (this.boostT > 0) target *= BOOST_MULT;
+      if (this.stumbleT > 0) target *= STUMBLE_MULT;
+    }
     // 接近未作答的大门时平滑减速，营造“跑到门前停住答题”的节奏感。
     const ahead = this.nextLiveGate();
     if (ahead) {
@@ -280,7 +351,7 @@ export class Runner {
     } else {
       want = Math.max(-1, Math.min(1, input.steer)) * SIDE_SPEED;
     }
-    want += this.wind * WIND_PUSH;
+    if (this.rocketT <= 0) want += this.wind * WIND_PUSH;
 
     // 同向加速用 ACC，减速或反向用 BRAKE；空中只有一部分控制力。
     const speeding = Math.sign(want) === Math.sign(this.vx) && Math.abs(want) > Math.abs(this.vx);
@@ -298,7 +369,29 @@ export class Runner {
     }
   }
 
+  /** 当前脚下可站立的最高支撑面高度（地面为 0，单向云平台顶面为 e.y + e.h）。 */
+  private supportFloor(refY: number): number {
+    let floor = 0;
+    const list = this.course.entities;
+    for (let i = this.cursor; i < list.length; i++) {
+      const e = list[i] as Entity;
+      if (startOf(e) > this.distance + PLAYER_HS + 1) break;
+      if (e.kind !== "platform" || !e.live) continue;
+      if (endOf(e) < this.distance - PLAYER_HS) continue;
+      if (Math.abs(this.x - e.x) > e.hx + PLAYER_HX * 0.7) continue;
+      const top = e.y + e.h;
+      if (refY >= top - 0.18 && top > floor) floor = top;
+    }
+    return floor;
+  }
+
   private vertical(input: RunInput): void {
+    const floor = this.supportFloor(this.prevY);
+    // 走出高空云平台边缘时进入下落状态（保留土狼时间）。
+    if (this.grounded && this.y > floor + 0.01) {
+      this.grounded = false;
+    }
+
     const pressed = input.jump && !this.jumpHeld;
     this.jumpHeld = input.jump;
     if (pressed) this.jumpBuf = JUMP_BUFFER;
@@ -314,18 +407,32 @@ export class Runner {
     }
     this.jumpBuf = Math.max(0, this.jumpBuf - STEP);
 
-    if (this.grounded) return;
+    if (this.grounded) {
+      this.gliding = false;
+      return;
+    }
     let g = GRAVITY;
     if (this.vy < 0) g *= FALL_MULT;
     else if (!input.jump && !this.bouncing) g *= CUT_MULT;
     this.vy -= g * STEP;
+
+    // 羽毛滑翔：下落时按住跳跃键缓降。
+    if (this.featherT > 0 && input.jump && this.vy < FEATHER_MAX_FALL) {
+      this.vy = FEATHER_MAX_FALL;
+      this.gliding = true;
+    } else {
+      this.gliding = false;
+    }
+
     this.y += this.vy * STEP;
-    if (this.y <= 0) {
+    const landFloor = this.vy <= 0 ? this.supportFloor(this.prevY) : 0;
+    if (this.y <= landFloor) {
       const impact = -this.vy;
-      this.y = 0;
+      this.y = landFloor;
       this.vy = 0;
       this.grounded = true;
       this.bouncing = false;
+      this.gliding = false;
       this.events.push({ type: "land", impact });
     }
   }
@@ -348,15 +455,16 @@ export class Runner {
       PLAYER_HS,
       PLAYER_H,
     );
+    const pullRadius = this.rocketT > 0 ? MAGNET_R * 1.4 : MAGNET_R;
     const magnet: Box | null =
-      this.magnetT > 0
+      this.magnetT > 0 || this.rocketT > 0
         ? {
-            minX: this.x - MAGNET_R,
-            maxX: this.x + MAGNET_R,
+            minX: this.x - pullRadius,
+            maxX: this.x + pullRadius,
             minS: this.distance - 1,
-            maxS: this.distance + 5,
-            minY: this.y - MAGNET_R,
-            maxY: this.y + MAGNET_R,
+            maxS: this.distance + 5.5,
+            minY: this.y - pullRadius,
+            maxY: this.y + pullRadius,
           }
         : null;
 
@@ -373,10 +481,12 @@ export class Runner {
         }
         continue;
       }
+      if (e.kind === "platform") continue;
       if (startOf(e) > this.distance + 6) continue;
+      const ex = e.kind === "patrol" ? patrolX(e, this.time) : e.x;
       const box: Box = {
-        minX: e.x - e.hx,
-        maxX: e.x + e.hx,
+        minX: ex - e.hx,
+        maxX: ex + e.hx,
         minS: startOf(e),
         maxS: endOf(e),
         minY: e.y,
@@ -387,9 +497,24 @@ export class Runner {
         case "star":
           if (touching || (magnet && overlaps(magnet, box))) this.collectStar(e);
           break;
+        case "bigstar":
+          if (touching || (magnet && overlaps(magnet, box))) this.collectBigStar(e);
+          break;
+        case "chest":
+          if (touching) this.openChest(e);
+          break;
+        case "ring":
+          if (touching) this.passRing(e);
+          break;
         case "block":
         case "storm":
-          if (touching) this.hit(e, e.kind);
+        case "patrol":
+          if (touching) this.hitObstacle(e, e.kind);
+          break;
+        case "lightning":
+          if (touching && lightningState(e, this.time).state === "strike") {
+            this.hitObstacle(e, "lightning");
+          }
           break;
         case "bouncer":
           if (touching && this.vy <= 0 && this.y <= e.h + 0.05) {
@@ -410,9 +535,9 @@ export class Runner {
         case "power":
           if (touching) {
             e.live = false;
-            if (e.power === "magnet") this.magnetT = MAGNET_T;
-            else this.shield = true;
-            this.events.push({ type: "power", e, power: e.power ?? "shield" });
+            const p = e.power ?? "shield";
+            this.grantPower(p);
+            this.events.push({ type: "power", e, power: p });
           }
           break;
         case "bubble":
@@ -435,16 +560,81 @@ export class Runner {
     this.onRainbow = rainbow;
   }
 
+  private grantPower(p: Power): void {
+    switch (p) {
+      case "magnet":
+        this.magnetT = Math.max(this.magnetT, MAGNET_T);
+        break;
+      case "shield":
+        this.shield = true;
+        break;
+      case "double":
+        this.doubleT = Math.max(this.doubleT, DOUBLE_T);
+        break;
+      case "rocket":
+        this.rocketT = Math.max(this.rocketT, ROCKET_T);
+        this.stumbleT = 0;
+        break;
+      case "feather":
+        this.featherT = Math.max(this.featherT, FEATHER_T);
+        break;
+    }
+  }
+
   private collectStar(e: Entity): void {
     e.live = false;
     this.stars++;
     this.combo++;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
-    this.score += Math.round(STAR_POINTS * comboMult(this.combo));
+    this.score += Math.round(STAR_POINTS * comboMult(this.combo) * this.scoreMult);
     this.events.push({ type: "star", e, combo: this.combo });
   }
 
-  private hit(e: Entity, kind: HitKind): void {
+  private collectBigStar(e: Entity): void {
+    e.live = false;
+    this.bigStars++;
+    this.stars += BIGSTAR_STARS;
+    this.combo += 3;
+    this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.score += BIGSTAR_POINTS * this.scoreMult;
+    this.events.push({ type: "bigStar", e, count: this.bigStars });
+  }
+
+  private openChest(e: Entity): void {
+    e.live = false;
+    this.chests++;
+    this.stars += CHEST_STARS;
+    this.combo += 5;
+    this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.score += CHEST_POINTS * this.scoreMult;
+    let reward: Power | undefined;
+    if (this.rand() < 0.5) {
+      const pool = this.rewardPool;
+      reward = pool[randInt(this.rand, pool.length)];
+      if (reward) this.grantPower(reward);
+    }
+    this.events.push({ type: "chest", e, reward });
+  }
+
+  private passRing(e: Entity): void {
+    e.live = false;
+    this.rings++;
+    this.combo += 2;
+    this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.score += RING_POINTS * this.scoreMult;
+    this.boostT = Math.max(this.boostT, RING_BOOST_T);
+    this.events.push({ type: "ring", e });
+  }
+
+  private hitObstacle(e: Entity, kind: HitKind): void {
+    if (this.rocketT > 0) {
+      e.live = false;
+      this.stars += ROCKET_SMASH_STARS;
+      this.score += ROCKET_SMASH_POINTS * this.scoreMult;
+      this.events.push({ type: "smash", e });
+      return;
+    }
+    if (this.graceT > 0) return;
     e.live = false;
     if (this.shield) {
       this.shield = false;
@@ -486,13 +676,14 @@ export class Runner {
     this.y = 0;
     this.vy = 0;
     this.grounded = true;
+    this.gliding = false;
     this.activeGate = e;
     this.events.push({ type: "gateQuiz", e });
   }
 
   /**
    * 弹窗作答结算：
-   * - 答对：+100 分（5 秒内快答额外 +50 分 & +5 颗星）+ 3 秒彩虹冲刺 + 随机磁铁/护盾。
+   * - 答对：+100 分（5 秒内快答额外 +50 分 & +5 颗星）+ 3 秒彩虹冲刺 + 本关随机增益道具。
    * - 答错：连击清零 + 1.5 秒乌云绊倒减速，不扣已得分数和星星。
    */
   answerGate(chosen: number, fast = false): { ok: boolean; reward?: Power } | null {
@@ -505,7 +696,8 @@ export class Runner {
     const ok = chosen === q.correct;
     e.gateResult = ok ? "pass" : "wrong";
     if (ok) {
-      const reward: Power = this.rand() < 0.5 ? "magnet" : "shield";
+      const pool = this.rewardPool;
+      const reward = pool[randInt(this.rand, pool.length)] ?? "magnet";
       this.score += GATE_POINTS + (fast ? GATE_FAST_BONUS : 0);
       if (fast) {
         this.fastAnswers++;
@@ -514,8 +706,7 @@ export class Runner {
       this.combo++;
       this.maxCombo = Math.max(this.maxCombo, this.combo);
       this.boostT = Math.max(this.boostT, GATE_BOOST_T);
-      if (reward === "magnet") this.magnetT = Math.max(this.magnetT, MAGNET_T);
-      else this.shield = true;
+      this.grantPower(reward);
       this.gateAnswers.push({ q, chosen, ok: true, fast, reward });
       this.events.push({ type: "gatePass", e, chosen, fast, reward });
       return { ok: true, reward };
@@ -561,6 +752,9 @@ export class Runner {
       speed: this.speed,
       score: this.score,
       stars: this.stars,
+      bigStars: this.bigStars,
+      chests: this.chests,
+      rings: this.rings,
       combo: this.combo,
       hits: this.hits,
       bubbles: [this.bubblesOk, this.bubblesBad],

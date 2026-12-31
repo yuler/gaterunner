@@ -2,6 +2,7 @@ import {
   type BufferGeometry,
   CircleGeometry,
   Color,
+  ConeGeometry,
   Group,
   IcosahedronGeometry,
   Mesh,
@@ -34,14 +35,17 @@ void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(
 
 /**
  * 云朵小精灵：全部由球体程序化拼成，同材质的部件合并成一个几何体。
- * 3 个网格（身体、眼睛、脸颊）+ 1 个假阴影，总计 4 次 draw call。
- * 动画全靠代码：弹跳、压扁拉伸、切道倾斜。
+ * 动画全靠代码：弹跳、压扁拉伸、切道倾斜、羽毛展翅滑翔、火箭冲刺光锥。
  */
 export class Sprite {
   readonly root = new Group();
   private readonly body = new Group();
   private readonly shadow: Mesh<CircleGeometry, ShaderMaterial>;
   private readonly shieldMesh: Mesh<IcosahedronGeometry, MeshBasicMaterial>;
+  private readonly rocketAura: Mesh<ConeGeometry, MeshBasicMaterial>;
+  private readonly wings = new Group();
+  private readonly wingL: Mesh;
+  private readonly wingR: Mesh;
   private prevX = 0;
   private lean = 0;
 
@@ -80,6 +84,22 @@ export class Sprite {
       ),
     );
 
+    // 羽毛滑翔小翅膀。
+    const wingGeo = new IcosahedronGeometry(0.32, 2);
+    wingGeo.scale(1.6, 0.22, 0.8);
+    const wingMat = new MeshStandardMaterial({
+      color: new Color(0.75, 1.0, 0.88),
+      emissive: new Color(0.35, 1.1, 0.7),
+      roughness: 0.3,
+    });
+    this.wingL = new Mesh(wingGeo, wingMat);
+    this.wingL.position.set(-0.62, 0.12, -0.05);
+    this.wingR = new Mesh(wingGeo, wingMat);
+    this.wingR.position.set(0.62, 0.12, -0.05);
+    this.wings.add(this.wingL, this.wingR);
+    this.wings.visible = false;
+    this.body.add(this.wings);
+
     // 主角面朝 -Z（跑步方向），模型脸部建在 +Z，转 180°。
     this.body.rotation.y = Math.PI;
     this.root.add(this.body);
@@ -110,6 +130,20 @@ export class Sprite {
     );
     this.shieldMesh.visible = false;
     this.root.add(this.shieldMesh);
+
+    const auraGeo = new ConeGeometry(0.95, 2.2, 16, 1, true);
+    auraGeo.rotateX(-Math.PI / 2);
+    this.rocketAura = new Mesh(
+      auraGeo,
+      new MeshBasicMaterial({
+        color: new Color(2.4, 0.9, 0.25),
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      }),
+    );
+    this.rocketAura.visible = false;
+    this.root.add(this.rocketAura);
   }
 
   /** 落地冲击带来的压扁量，指数衰减。 */
@@ -127,10 +161,6 @@ export class Sprite {
     this.spinV = 14;
   }
 
-  /**
-   * x / y：插值后的位置；vy：纵向速度；stumbling：是否在绊倒减速中。
-   * 程序化动画：地面上弹跳、空中按速度拉伸、落地压扁回弹、切道倾斜。
-   */
   update(s: {
     time: number;
     dt: number;
@@ -140,6 +170,9 @@ export class Sprite {
     grounded: boolean;
     speed: number;
     shield: boolean;
+    rocket?: boolean;
+    gliding?: boolean;
+    feather?: boolean;
   }): void {
     const { time, dt } = s;
     const vx = dt > 0 ? (s.x - this.prevX) / dt : 0;
@@ -155,7 +188,6 @@ export class Sprite {
       sy = 0.9 + hop * 0.16 - this.landSquash;
     } else {
       bodyY = 0.5;
-      // 上升拉长、下落时略压扁，速度越快越明显。
       sy = 1 + Math.max(-0.15, Math.min(0.25, s.vy * 0.025));
     }
     const sxz = 1 / Math.sqrt(sy);
@@ -167,14 +199,29 @@ export class Sprite {
 
     this.root.position.x = s.x;
     this.body.position.y = s.y + bodyY;
-    this.body.scale.set(sxz, sy, sxz);
+    this.body.scale.set(sxz, sy, s.rocket ? sxz * 1.25 : sxz);
     this.body.rotation.z = this.lean;
-    this.body.rotation.x = -0.12 - s.speed * 0.004 - this.spin;
+    this.body.rotation.x = -0.12 - s.speed * 0.004 - this.spin - (s.rocket ? 0.25 : 0);
+
+    this.wings.visible = Boolean(s.feather || s.gliding);
+    if (this.wings.visible) {
+      const flap = s.gliding ? Math.sin(time * 16) * 0.35 + 0.15 : Math.sin(time * 5) * 0.12 - 0.15;
+      this.wingL.rotation.z = flap;
+      this.wingR.rotation.z = -flap;
+    }
 
     this.shieldMesh.visible = s.shield;
     this.shieldMesh.position.y = s.y + 0.55;
     this.shieldMesh.rotation.y = time * 1.5;
     this.shieldMesh.scale.setScalar(1 + Math.sin(time * 6) * 0.04);
+
+    this.rocketAura.visible = Boolean(s.rocket);
+    if (this.rocketAura.visible) {
+      this.rocketAura.position.set(0, s.y + 0.55, -0.35);
+      this.rocketAura.rotation.z = time * 10;
+      const pulse = 0.95 + Math.sin(time * 24) * 0.08;
+      this.rocketAura.scale.set(pulse, pulse, 1 + Math.sin(time * 18) * 0.12);
+    }
 
     // 阴影留在地面，离地越高越小越淡。
     const k = Math.max(0.25, 1 - s.y * 0.25);

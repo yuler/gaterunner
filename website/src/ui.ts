@@ -1,6 +1,7 @@
 import { MODES, type ModeId, SUBJECT_NAMES, type Subject } from "./game/modes.ts";
 import type { Question } from "./sim/content.ts";
-import type { Power } from "./sim/entities.ts";
+import { POWER_NAMES, type Power } from "./sim/entities.ts";
+import type { LevelDef, LevelId } from "./sim/levels.ts";
 import { JumpPad, Stick } from "./stick.ts";
 
 /** Banana3 素材槽位目录：图片放到 website/public/assets/quiz/ 后自动生效，缺失时无缝回退到内置 SVG。 */
@@ -53,7 +54,14 @@ function el<T extends HTMLElement = HTMLElement>(id: string): T {
   return e as T;
 }
 
-export type Screen = "menu" | "subjects" | "quiz" | "pause" | "results" | null;
+export type Screen = "menu" | "subjects" | "levels" | "quiz" | "pause" | "results" | null;
+
+export interface LevelCardView {
+  level: LevelDef;
+  unlocked: boolean;
+  stars: number;
+  bestScore: number;
+}
 
 export interface QuizView {
   q: Question;
@@ -78,7 +86,7 @@ export interface QuizResultView {
 
 export interface ResultView {
   title: string;
-  /** 幼儿模式的评价星（1~3），四年级为 null。 */
+  /** 关卡星级（0~3）。 */
   rating: number | null;
   score: number;
   stars: number;
@@ -88,6 +96,9 @@ export interface ResultView {
   maxCombo: number;
   seconds: number;
   record: boolean;
+  newlyUnlocked?: boolean;
+  hasNextLevel?: boolean;
+  criteria?: { label: string; ok: boolean }[];
   /** 错题回顾。 */
   review: { prompt: string; chosen: string; correct: string }[];
 }
@@ -95,7 +106,11 @@ export interface ResultView {
 export interface UiHandlers {
   pickMode(mode: ModeId): void;
   pickSubject(subject: Subject): void;
+  pickLevel(levelId: LevelId): void;
   back(): void;
+  levelsBack(): void;
+  openLevels(): void;
+  nextLevel(): void;
   resume(): void;
   restart(): void;
   menu(): void;
@@ -109,11 +124,12 @@ export interface UiHandlers {
   jump(down: boolean): void;
 }
 
-/** DOM 叠加层：菜单、科目、暂停、结算、倒计时、触屏摇杆与跳跃区。 */
+/** DOM 叠加层：菜单、科目、选关、暂停、结算、倒计时、触屏摇杆与跳跃区。 */
 export class Ui {
   private readonly screens = {
     menu: el("menu"),
     subjects: el("subjects"),
+    levels: el("levels"),
     quiz: el("quiz"),
     pause: el("pause"),
     results: el("results"),
@@ -125,6 +141,12 @@ export class Ui {
   private readonly jumpZone = el("jumpZone");
   private readonly stick: Stick;
   private readonly jumpPad: JumpPad;
+  private readonly levelGrid = el("levelGrid");
+  private readonly levelsTitle = el("levelsTitle");
+  private readonly levelsTotal = el("levelsTotal");
+  private readonly nextLevelBtn = el<HTMLButtonElement>("nextLevelBtn");
+  private readonly unlockNotice = el("unlockNotice");
+  private readonly starCriteria = el("starCriteria");
   private readonly quizCard = el("quizCard");
   private readonly quizMascot = el("quizMascot");
   private readonly quizMascotImg = el<HTMLImageElement>("quizMascotImg");
@@ -145,14 +167,19 @@ export class Ui {
   private quizOnAnswer: ((choice: number) => void) | null = null;
   private quizOnSpeak: (() => void) | null = null;
   private quizLocked = false;
+  private readonly onPickLevel: (id: LevelId) => void;
   current: Screen = null;
 
   constructor(h: UiHandlers) {
+    this.onPickLevel = h.pickLevel;
     for (const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]")) {
       b.addEventListener("click", () => h.pickMode(b.dataset.mode as ModeId));
     }
     const actions: Record<string, () => void> = {
       back: h.back,
+      levelsBack: h.levelsBack,
+      levels: h.openLevels,
+      nextLevel: h.nextLevel,
       resume: h.resume,
       restart: h.restart,
       menu: h.menu,
@@ -193,8 +220,59 @@ export class Ui {
   show(screen: Screen): void {
     this.current = screen;
     for (const [name, node] of Object.entries(this.screens)) node.hidden = name !== screen;
-    const first = screen ? this.screens[screen].querySelector<HTMLButtonElement>("button") : null;
+    const first = screen
+      ? this.screens[screen].querySelector<HTMLButtonElement>("button:not(:disabled)")
+      : null;
     first?.focus({ preventScroll: true });
+  }
+
+  showLevels(title: string, totalStars: number, maxStars: number, cards: LevelCardView[]): void {
+    this.levelsTitle.textContent = title;
+    (this.levelsTotal.lastElementChild as HTMLElement).textContent = `${totalStars} / ${maxStars}`;
+    this.levelGrid.replaceChildren();
+    for (const c of cards) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "lvl-btn";
+      btn.disabled = !c.unlocked;
+      btn.style.setProperty("--c1", c.level.theme.cardFrom);
+      btn.style.setProperty("--c2", c.level.theme.cardTo);
+      btn.style.setProperty("--c3", c.level.theme.cardShadow);
+
+      const top = document.createElement("div");
+      top.className = "lvl-top";
+      const num = document.createElement("span");
+      num.className = "lvl-num";
+      if (!c.unlocked) num.append(icon("lock"), `第 ${c.level.id} 关`);
+      else num.textContent = `第 ${c.level.id} 关`;
+      const st = document.createElement("span");
+      st.className = "lvl-stars";
+      st.textContent = c.unlocked ? "★".repeat(c.stars) + "☆".repeat(3 - c.stars) : "未解锁";
+      top.append(num, st);
+
+      const name = document.createElement("div");
+      name.className = "lvl-name";
+      name.textContent = c.level.name;
+
+      const sub = document.createElement("div");
+      sub.className = "lvl-sub";
+      sub.textContent = c.level.subtitle;
+
+      const tags = document.createElement("div");
+      tags.className = "lvl-tags";
+      for (const f of c.level.newFeatures) {
+        const tag = document.createElement("span");
+        tag.className = "lvl-tag";
+        tag.title = f.tip;
+        tag.append(icon(f.icon), f.name);
+        tags.append(tag);
+      }
+
+      btn.append(top, name, sub, tags);
+      btn.addEventListener("click", () => this.onPickLevel(c.level.id));
+      this.levelGrid.append(btn);
+    }
+    this.show("levels");
   }
 
   /**
@@ -284,13 +362,17 @@ export class Ui {
       parts.push("彩虹冲刺！");
       this.quizFeedback.append(document.createTextNode(parts.join(" · ")));
       if (r.reward) {
-        const rewardName = r.reward === "magnet" ? "磁铁" : "护盾";
-        const img = document.createElement("img");
-        img.alt = rewardName;
+        const rewardName = POWER_NAMES[r.reward];
         const ic = icon(r.reward);
         ic.classList.add(r.reward);
-        tryLoadImg(img, ic as unknown as HTMLElement, `${QUIZ_ASSET_DIR}/reward-${r.reward}.png`);
-        this.quizFeedback.append(document.createTextNode(" · 获得"), img, ic, rewardName);
+        if (r.reward === "magnet" || r.reward === "shield") {
+          const img = document.createElement("img");
+          img.alt = rewardName;
+          tryLoadImg(img, ic as unknown as HTMLElement, `${QUIZ_ASSET_DIR}/reward-${r.reward}.png`);
+          this.quizFeedback.append(document.createTextNode(" · 获得"), img, ic, rewardName);
+        } else {
+          this.quizFeedback.append(document.createTextNode(" · 获得"), ic, rewardName);
+        }
       }
     } else {
       this.quizFeedback.textContent = `正确答案：${r.correctText} · 小心乌云减速，继续加油！`;
@@ -361,12 +443,31 @@ export class Ui {
     const stars = el("stars");
     stars.hidden = r.rating === null;
     if (r.rating !== null) stars.textContent = "★".repeat(r.rating) + "☆".repeat(3 - r.rating);
+    this.unlockNotice.hidden = !r.newlyUnlocked;
+    this.nextLevelBtn.hidden = !r.hasNextLevel;
     el("resultScore").replaceChildren(`${r.score} 分 · `, icon("star"), ` ${r.stars}`);
     const parts = [`答对 ${r.gatesOk} / ${r.gatesTotal} 题`];
     if (r.fastAnswers > 0) parts.push(`快答 ${r.fastAnswers} 次`);
     parts.push(`最高连击 ${r.maxCombo}`, `用时 ${Math.round(r.seconds)} 秒`);
     el("resultStats").textContent = parts.join(" · ");
     el("record").hidden = !r.record;
+
+    this.starCriteria.replaceChildren();
+    if (r.criteria && r.criteria.length > 0) {
+      this.starCriteria.hidden = false;
+      for (const c of r.criteria) {
+        const li = document.createElement("li");
+        if (c.ok) li.className = "ok";
+        const label = document.createElement("span");
+        label.textContent = c.label;
+        const mark = document.createElement("span");
+        mark.textContent = c.ok ? "★ 已达成" : "☆ 未达成";
+        li.append(label, mark);
+        this.starCriteria.append(li);
+      }
+    } else {
+      this.starCriteria.hidden = true;
+    }
 
     const review = el("review");
     review.replaceChildren();

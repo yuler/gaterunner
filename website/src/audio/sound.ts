@@ -100,6 +100,35 @@ export class Sound {
     });
   }
 
+  /** 关卡大金星：明亮的上行大七和弦。 */
+  bigStar(): void {
+    [0, 4, 7, 11, 12].forEach((s, i) => {
+      const f = 784 * 2 ** (s / 12);
+      this.tone("sine", f, f * 1.02, 0.26, 0.22, i * 0.045);
+      this.tone("triangle", f * 2, f * 2, 0.12, 0.07, i * 0.045);
+    });
+  }
+
+  /** 神秘宝箱：叮咚爆星音效。 */
+  chest(): void {
+    [0, 4, 7, 12, 16].forEach((s, i) => {
+      const f = 587 * 2 ** (s / 12);
+      this.tone("triangle", f, f, 0.18, 0.18, i * 0.035);
+    });
+  }
+
+  /** 加速光环：轻快上扫。 */
+  ring(): void {
+    this.tone("sine", 440, 1320, 0.24, 0.22);
+    this.tone("triangle", 880, 1760, 0.18, 0.09, 0.03);
+  }
+
+  /** 火箭撞碎障碍。 */
+  smash(): void {
+    this.thump(130, 0.2, 0.35);
+    this.tone("triangle", 480, 960, 0.14, 0.14, 0.02);
+  }
+
   /** 切道呼啸：白噪声过带通滤波，频率上扫，声像跟随方向。 */
   whoosh(dir: -1 | 1): void {
     const ctx = this.ctx;

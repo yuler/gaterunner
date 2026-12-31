@@ -83,7 +83,11 @@ async function start(): Promise<void> {
   const ui = new Ui({
     pickMode: (m) => game.pickMode(m),
     pickSubject: (s) => game.pickSubject(s),
+    pickLevel: (id) => game.pickLevel(id),
     back: () => game.showMenu(),
+    levelsBack: () => game.levelsBack(),
+    openLevels: () => game.showLevels(),
+    nextLevel: () => game.nextLevel(),
     resume: () => game.resume(),
     restart: () => game.restart(),
     menu: () => game.showMenu(),
